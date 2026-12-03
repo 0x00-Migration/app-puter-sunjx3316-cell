@@ -99,18 +99,22 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
     return window.user?.username === data.user.username;
   })()`)
   expect(signedIn).toBe(true)
+  console.log('Native window signed in as the newly registered local account')
   await app!.locator('.dashboard-sidebar-item[data-section="files"]').first().click({ timeout: 45000 })
   const currentDirectory = (dir: string) => app!.locator(
     '.files-tab .path-breadcrumbs .dirname[aria-current="page"][data-path=' + JSON.stringify(dir) + ']'
   )
   const homePath = '/' + username
   await currentDirectory(homePath).waitFor({ timeout: 45000 })
-  console.log('Native window signed in as the newly registered local account and opened original Files')
+  console.log('Native Files opened the new account’s home directory')
   await app!.locator('.files-tab .new-folder-btn').click()
   const input = app!.locator('.files-tab .item-name-editor-active')
   await input.waitFor()
   await input.fill(folder)
-  await input.press('Enter')
+  // The pinned Files commits a rename on focusout. Dopame's driver does not
+  // generate its legacy Enter keypress, so leave the name field directly.
+  await app!.evaluate("document.querySelector('.files-tab .item-name-editor-active').blur(); true")
+  await row(folder).waitFor({ timeout: 15000 })
   await row(folder).dblclick()
   await currentDirectory(homePath + '/' + folder).waitFor({ timeout: 15000 })
   const fixture = path.join(home, filename)
@@ -119,18 +123,19 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   await app!.locator('.files-tab .upload-btn').click()
   await row(filename).waitFor({ timeout: 20000 })
   await row(filename).dblclick()
-  const documentOfEditor = "document.querySelector('iframe[data-app=editor]')?.contentDocument"
+  const editor = "document.querySelector('.window[data-app=editor] .puter-text-editor')"
+  const content = `${editor}?.querySelector('[data-editor-control=content]')`
   await expect
     .poll(
-      () => app!.evaluate(`Boolean(${documentOfEditor}?.querySelector('#content:not(:disabled)'))`),
+      () => app!.evaluate(`!${content}?.disabled && ${content}?.value === '第一行\\n'`),
       { timeout: 20000 }
     )
     .toBe(true)
   await app!.evaluate(
-    `(()=>{const d=${documentOfEditor},t=d.querySelector('#content');t.value='原生保存成功';t.dispatchEvent(new Event('input',{bubbles:true}));d.querySelector('#save').click();return true})()`
+    `(()=>{const d=${editor},t=d.querySelector('[data-editor-control=content]');t.value='原生保存成功';t.dispatchEvent(new Event('input',{bubbles:true}));d.querySelector('[data-editor-control=save]').click();return true})()`
   )
   await expect
-    .poll(() => app!.evaluate(`${documentOfEditor}?.querySelector('#status')?.textContent`), {
+    .poll(() => app!.evaluate(`${editor}?.querySelector('[data-editor-control=status]')?.textContent`), {
       timeout: 15000
     })
     .toBe('已保存')

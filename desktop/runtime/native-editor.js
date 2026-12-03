@@ -1,0 +1,40 @@
+// Older Dopame builds lay out the iframe element without loading its page.
+(() => {
+  if (navigator.userAgent && !/\bacde\//i.test(navigator.userAgent)) return
+
+  const selector = 'iframe[data-app="editor"][src]'
+  const mounted = new WeakSet()
+  const style = document.createElement('link')
+  style.rel = 'stylesheet'
+  style.href = '/builtin/editor/editor.css'
+  document.head.append(style)
+
+  function mount(frame) {
+    if (mounted.has(frame)) return
+    const url = new URL(frame.getAttribute('src'), location.href)
+    if (url.origin !== location.origin || !/^\/builtin\/editor\/?$/.test(url.pathname)) return
+    const editorWindow = frame.closest('.window')
+    if (!editorWindow) return
+
+    mounted.add(frame)
+    frame.style.display = 'none'
+    const editor = document.createElement('main')
+    editor.className = 'puter-text-editor'
+    frame.after(editor)
+    window.mountPuterTextEditor(editor, url, () => window.jQuery(editorWindow).close())
+  }
+
+  function scan(node) {
+    if (node.nodeType !== Node.ELEMENT_NODE) return
+    if (node.matches(selector)) mount(node)
+    for (const frame of node.querySelectorAll(selector)) mount(frame)
+  }
+
+  scan(document.body)
+  new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === 'attributes') scan(record.target)
+      for (const node of record.addedNodes) scan(node)
+    }
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] })
+})()

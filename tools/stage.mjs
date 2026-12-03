@@ -29,11 +29,11 @@ async function replace(name,from,to){
 const signup='dist/src/backend/services/user/SignupService.js'
 const localAlias="(String(body.email).toLowerCase() === String(body.username).toLowerCase() + '@puter.test')"
 await replace(signup,'!isTemp || gate.requiresEmailConfirmation','(!isTemp && !'+localAlias+') || gate.requiresEmailConfirmation')
-// This adapter uses no imports. A deferred classic script works in the
-// native renderer, which rejects modules served by the backend.
+// The local adapters use no imports. Dopame 0.1.3 loads classic scripts
+// from the private backend.
 await replace('dist/src/backend/services/homepage/PuterHomepageService.js',
   "<script type=\"module\" src=\"${url}\"></script>",
-  "<script ${url === '/_desktop/offline-account.js' ? 'defer' : 'type=\"module\"'} src=\"${url}\"></script>")
+  "<script ${url === '/_desktop/offline-account.js' || url === '/_desktop/native-editor.js' ? 'defer' : 'type=\"module\"'} src=\"${url}\"></script>")
 // Puter.js recognises 501 for this optional route and uses the original,
 // authenticated /batch uploader. The local object emulator stays behind Puter.
 await replace('dist/src/backend/controllers/fs/FSController.js',

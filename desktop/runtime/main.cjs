@@ -79,8 +79,15 @@ async function start(){
   })
   const puter=new PuterServer(cfg)
   await puter.start()
-  const signupModule=fs.readFileSync(path.join(__dirname,'offline-account.js'))
-  puter.services.homepage.registerScript('/_desktop/offline-account.js')
+  const scripts=new Map([
+    ['/_desktop/offline-account.js',fs.readFileSync(path.join(__dirname,'offline-account.js'),'utf8')],
+  ])
+  if(native){
+    const editorSources=['desktop/editor/text-format.js','desktop/editor/editor.js','desktop/runtime/native-editor.js']
+    scripts.set('/_desktop/native-editor.js',
+      editorSources.map(file=>fs.readFileSync(path.join(root,file),'utf8')).join('\n;\n'))
+  }
+  for(const route of scripts.keys())puter.services.homepage.registerScript(route)
   const db=new DatabaseSync(cfg.database.path)
   try{
     db.prepare(`INSERT INTO apps(uid,name,title,description,index_url,approved_for_listing,approved_for_opening_items)
@@ -90,9 +97,10 @@ async function start(){
   function startGateway(port,api){
     const target=req=>api || (!native && req.headers.host?.split(':')[0]===apiHost) ? apiHost : new URL(guiOrigin).host
     const server=http.createServer((req,res)=>{
-      if(!api && req.url==='/_desktop/offline-account.js' && req.method==='GET'){
+      const script=!api && req.method==='GET' ? scripts.get(req.url) : undefined
+      if(script){
         res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','X-Content-Type-Options':'nosniff'})
-        res.end(signupModule)
+        res.end(script)
         return
       }
       if(!api && req.url.startsWith('/_desktop/text/'))return void text(req,res)
