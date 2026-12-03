@@ -39,7 +39,7 @@ SQLite 版上游未预置可用的文本打开器。此移植把新编写的离�
 
 ## 开发者构建与 CI 验证
 
-CI 在 Linux x86-64 上使用 Node.js 24.19.0、Bun 1.4.5、acdev 0.1.3 及同版本 `@acde/api`。CLI、Linux 运行时和开发工具的 SHA-256 记录于 `tools/install-acdev-0.1.3.sh`。赛方 FAQ 推荐 acdev 2.0.7，本仓库的可复现构建和测试记录对应 0.1.3。完整命令见 `.github/workflows/check.yml`。[星探计划 FAQ](https://0x00.community/zh-CN/events/star-hunter/)
+CI 在 Linux x86-64 上使用 Node.js 24.19.0、Bun 1.4.5、赛事 FAQ 指定的 acdev 1.2.3 稳定版和官方同版本 `@acde/api`。CLI、Linux 运行时和开发工具的 SHA-256 记录于 `tools/install-acdev-1.2.3.sh`。完整命令见 `.github/workflows/check.yml`。[星探计划 FAQ](https://0x00.community/zh-CN/events/star-hunter/)
 
 ```sh
 git submodule update --init --depth 1
@@ -48,10 +48,11 @@ bun install --frozen-lockfile
 node tools/stage.mjs
 acdev check --platform linux
 acdev build
+acdev check .acde
 ```
 
 构建输出在 `.acde`。下载当前提交的 `puter-linux-x86_64` 构件后，可以在图形归档工具中逐层解开 ZIP 和其中的 TAR。将解出的 `package.json`、`backend` 和 `web` 一起放在同一个目录，再按上面的图形安装步骤操作。开发环境也可以执行 `tar -xf puter-linux-x86_64.tar -C <目标目录>`。独立预览可执行 `node tools/stage.mjs --preview`，然后运行 `node .puter-stage/preview/desktop/runtime/main.cjs`，打开 `http://puter.localhost:4195`。支持通过 `PUTER_DESKTOP_DATA` 指定测试数据目录。[构建与安装包](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/workflows/check.yml)
 
 `tests/package-cycles.mjs` 从构建产物中解压应用，在仅有本机回环的 Linux 网络环境中用 Chromium 进行验收。第一轮使用空白应用数据目录。应用进程和浏览器完全退出后，第二轮用第一轮的账号登录，先核对网格视图、保存文件的字节和回收站记录，再在保留的目录下运行整套流程。两轮都覆盖本机注册与密码登录、目录、上传下载、编辑保存、BOM/CRLF 字节、并发冲突与草稿、跨窗改名及回收。最后再次重启，核对列表视图和两轮的已保存文件及回收站记录。浏览器崩溃、未捕获的页面或服务异常、以及超时都会使验收失败。
 
-`tests/native.e2e.ts` 使用固定版本的 acdev 测试宿主，验证原生窗口自动打开、本机注册和登录、建文件夹、上传、编辑及保存后读回。这个测试和 Linux Chromium 的两轮验收都在 GitHub Actions 运行。评审提供的干净 Dopame OS 上的图形安装与完整两轮操作，需要在该桌面环境中按上述步骤验证。[Linux 安装包及原生验收记录](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/runs/47095688135)
+`tests/native.e2e.ts` 使用 acdev 1.2.3 测试宿主，验证原生窗口自动打开、本机注册和登录、建文件夹、上传、编辑及保存后读回。GitHub Actions 还在只保留回环接口的环境中，通过安装包的私有 Unix 套接字验证原版 GUI、API 和跨窗操作。评审提供的干净 Dopame OS 上的图形安装与完整两轮操作可按上述步骤复核。[Linux 安装包及原生验收记录](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/workflows/check.yml)

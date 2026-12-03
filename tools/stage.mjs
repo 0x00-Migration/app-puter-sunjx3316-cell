@@ -29,8 +29,8 @@ async function replace(name,from,to){
 const signup='dist/src/backend/services/user/SignupService.js'
 const localAlias="(String(body.email).toLowerCase() === String(body.username).toLowerCase() + '@puter.test')"
 await replace(signup,'!isTemp || gate.requiresEmailConfirmation','(!isTemp && !'+localAlias+') || gate.requiresEmailConfirmation')
-// The local adapters use no imports. Dopame 0.1.3 loads classic scripts
-// from the private backend.
+// The local adapters use no imports. Load them as classic scripts so the
+// Dopame renderer can execute them directly from the private backend.
 await replace('dist/src/backend/services/homepage/PuterHomepageService.js',
   "<script type=\"module\" src=\"${url}\"></script>",
   "<script ${url === '/_desktop/offline-account.js' || url === '/_desktop/native-editor.js' ? 'defer' : 'type=\"module\"'} src=\"${url}\"></script>")
