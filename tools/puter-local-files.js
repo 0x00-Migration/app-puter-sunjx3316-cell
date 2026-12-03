@@ -16,7 +16,7 @@ export function addLocalFilesWindow(tab) {
     button.style.whiteSpace = 'nowrap';
     toolbar.appendChild(button);
 
-    const explorerWindows = new Set();
+    const explorerWindows = () => document.querySelectorAll('.window.puter-files-window');
     const folders = new Set();
     const dashboardFolders = new Set();
     let refreshing = false;
@@ -32,8 +32,7 @@ export function addLocalFilesWindow(tab) {
         try {
             const affected = new Set(folders);
             folders.clear();
-            for (const explorer of explorerWindows) {
-                if (!explorer.isConnected) continue;
+            for (const explorer of explorerWindows()) {
                 const directory = explorer.getAttribute('data-path');
                 const container = explorer.querySelector('.window-body.item-container');
                 if (container && affected.has(directory)) refresh_item_container(container, { consistency: 'strong' });
@@ -57,7 +56,7 @@ export function addLocalFilesWindow(tab) {
         }
     }
     function noteChange(item) {
-        if (!explorerWindows.size || !item || item.descendants_only) return;
+        if (!explorerWindows().length || !item || item.descendants_only) return;
         const ownChange = window.socket.id && item.original_client_socket_id === window.socket.id;
         for (const changed of [item.path, item.old_path, item.from_path]) {
             if (typeof changed !== 'string' || !changed.startsWith('/')) continue;
@@ -76,7 +75,7 @@ export function addLocalFilesWindow(tab) {
         button.disabled = true;
         try {
             const width = Math.min(470, Math.floor(window.innerWidth * 0.54));
-            const result = await launch_app({
+            await launch_app({
                 name: 'explorer',
                 path: tab.currentPath,
                 trigger: 'app_icon',
@@ -89,10 +88,6 @@ export function addLocalFilesWindow(tab) {
                     top: 82,
                 },
             });
-            const explorer = result?.references?.el_win;
-            if (!explorer) return;
-            explorerWindows.add(explorer);
-            window.jQuery(explorer).one('remove', () => explorerWindows.delete(explorer));
         } catch (error) {
             console.warn('Could not open a local Files window', error);
         } finally {

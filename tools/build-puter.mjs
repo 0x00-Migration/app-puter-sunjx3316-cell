@@ -71,10 +71,29 @@ function openItem(source) {
   ]
   return replace(source, identity, lines.join('\n'))
 }
+function itemAdded(source) {
+  // The secondary Files window refreshes from committed entries for each
+  // relevant event. A separate incremental insertion can race that refresh.
+  return replace(source, "atPath('.item-container', item.dirpath);",
+    "atPath('.item-container', item.dirpath).not('.puter-files-window .item-container');")
+}
+function refreshItems(source) {
+  const create = '                        UIItem({\n                            appendTo: el_item_container,\n'
+  const guard = [
+    '                        const icon = await item_icon(fsentry);',
+    '                        if ( ! is_current() ) return;',
+    "                        if ( el_window.hasClass('puter-files-window') &&",
+    '                            $(el_item_container).find(`.item[data-uid="${fsentry.uid}"]`).length ) continue;',
+  ].join('\n') + '\n'
+  return replace(replace(source, create, guard + create), '                            icon: await item_icon(fsentry),',
+    '                            icon,')
+}
 
 const inputs = [
   [path.join(gui, 'UI/Dashboard/UIDashboard.js'), dashboard],
   [path.join(gui, 'helpers/openItem.js'), openItem],
+  [path.join(gui, 'helpers/applyItemAddedToContainers.js'), itemAdded],
+  [path.join(gui, 'helpers/refreshItemContainer.js'), refreshItems],
 ]
 const sources = await Promise.all(inputs.map(async ([file, transform]) => {
   const original = await readFile(file, 'utf8')
