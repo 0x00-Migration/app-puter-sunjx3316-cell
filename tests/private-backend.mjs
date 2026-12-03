@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, open, readFile, rm } from 'node:fs/promises'
+import http from 'node:http'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+
+// Use the CLI's documented direct backend entry, its actual preload and Unix
+// sockets. This isolates package/bootstrap failures from renderer failures.
+const project = process.cwd()
+const root = await mkdtemp(path.join(tmpdir(), 'pt-sock-'))
+const sockets = path.join(root, 's'),
+  data = path.join(root, 'd')
+await mkdir(sockets, { mode: 0o700 })
+await mkdir(data, { mode: 0o700 })
+const logPath = path.join(root, 'backend.log')
+const log = await open(logPath, 'w', 0o600)
+const backend = spawn('bun', ['--preload', './acde-listen.js', 'server.js'], {
+  cwd: path.join(project, '.acde/backend'),
+  env: {
+    ...process.env,
+    ACDE_APP_ID: 'puter',
+    ACDE_APP_DATA: data,
+    ACDE_APP_SOCKETS: sockets,
+    PORT: '4195',
+    NODE_ENV: 'production'
+  },
+  stdio: ['ignore', log.fd, log.fd]
+})
+const exited = once(backend, 'exit')
+function get(port, host, route) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(
+      { socketPath: path.join(sockets, port + '.sock'), path: route, headers: { host } },
+      (res) => {
+        const chunks = []
+        res.on('data', (chunk) => chunks.push(chunk))
+        res.on('end', () =>
+          resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') })
+        )
+      }
+    )
+    req.setTimeout(4000, () => req.destroy(new Error('private request timed out')))
+    req.on('error', reject)
+  })
+}
+try {
+  let ready = false
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (backend.exitCode !== null || backend.signalCode) break
+    try {
+      const response = await get(4195, 'acde.local', '/version')
+      if (response.status === 200 && JSON.parse(response.body).version === '26.07') {
+        ready = true
+        break
+      }
+    } catch {}
+    await delay(1000)
+  }
+  if (!ready) {
+    const lines = (await readFile(logPath, 'utf8')).split(/\r?\n/)
+    console.error(
+      lines
+        .filter(
+          (line) =>
+            /ENOENT|EACCES|ERR_INVALID_URL|Cannot find module|Error:|exited|No such file/i.test(line) &&
+            !/token|secret|password|authorization|key|https?:\/\//i.test(line)
+        )
+        .slice(-12)
+        .map((line) => line.slice(0, 260))
+        .join('\n')
+    )
+  }
+  assert.ok(ready, 'Private packaged GUI did not start')
+  const gui = await get(4195, 'acde.local', '/')
+  assert.equal(gui.status, 200)
+  assert.ok(gui.body.includes('/dist/bundle.min.js'), 'Real Puter GUI bundle missing')
+  const api = await get(4196, 'localhost:4196', '/version')
+  assert.equal(api.status, 200)
+  assert.equal(JSON.parse(api.body).version, '26.07')
+  console.log(
+    'PASS installed package starts its real GUI and API on separate private Dopame socket routes'
+  )
+} finally {
+  backend.kill('SIGTERM')
+  const force = setTimeout(() => backend.kill('SIGKILL'), 5000)
+  try {
+    await exited
+  } finally {
+    clearTimeout(force)
+    await log.close()
+    await rm(root, { recursive: true, force: true })
+  }
+}

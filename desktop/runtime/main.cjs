@@ -16,6 +16,31 @@ const guiOrigin = native ? 'http://acde.local' : 'http://puter.localhost:' + mai
 const apiOrigin = native ? 'http://localhost:' + apiPort : 'http://api.puter.localhost:' + mainPort
 const apiHost = 'api.' + domain
 const internalPorts = new Set([upstreamPort,storagePort,databasePort])
+const servicePorts = new WeakMap()
+const listen = net.Server.prototype.listen
+const address = net.Server.prototype.address
+net.Server.prototype.listen = function (...args) {
+  const options=args[0]
+  const port=Number(typeof options==='object' && options!==null ? options.port : options)
+  if(internalPorts.has(port)){
+    servicePorts.set(this,port)
+    // Fauxqs 2.x hardcodes 0.0.0.0 even when Puter requests loopback.
+    // The host preload handles these same calls as private Unix sockets.
+    if(!native){
+      if(typeof options==='object') args[0]={...options,host:'127.0.0.1'}
+      else if(typeof args[1]==='string') args[1]='127.0.0.1'
+      else args.splice(1,0,'127.0.0.1')
+    }
+  }
+  return listen.apply(this,args)
+}
+net.Server.prototype.address = function () {
+  const actual=address.call(this)
+  const port=servicePorts.get(this)
+  // Fastify and Dynalite construct local HTTP client URLs from address().
+  if(native && port && typeof actual==='string')return {family:'IPv4',address:'127.0.0.1',port}
+  return actual
+}
 function dial(port) {
   return native ? {socketPath:path.join(process.env.ACDE_APP_SOCKETS,port+'.sock')} : {hostname:'127.0.0.1',port}
 }
@@ -82,6 +107,8 @@ async function start(){
   })
   const puter=new PuterServer(cfg)
   await puter.start()
+  const signupModule=fs.readFileSync(path.join(__dirname,'offline-account.js'))
+  puter.services.homepage.registerScript('/_desktop/offline-account.js')
   const db=new DatabaseSync(cfg.database.path)
   try{
     db.prepare(`INSERT INTO apps(uid,name,title,description,index_url,approved_for_listing,approved_for_opening_items)
@@ -91,6 +118,11 @@ async function start(){
   function startGateway(port,api){
     const target=req=>api || (!native && req.headers.host?.split(':')[0]===apiHost) ? apiHost : new URL(guiOrigin).host
     const server=http.createServer((req,res)=>{
+      if(!api && req.url==='/_desktop/offline-account.js' && req.method==='GET'){
+        res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','X-Content-Type-Options':'nosniff'})
+        res.end(signupModule)
+        return
+      }
       if(!api && req.url.startsWith('/_desktop/text/'))return void text(req,res)
       return relay(req,res,target(req))
     })

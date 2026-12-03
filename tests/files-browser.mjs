@@ -1,143 +1,231 @@
 import { strict as assert } from 'node:assert'
 import { randomBytes } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
-const upstream=process.env.PUTER_UPSTREAM_DIR || path.resolve('upstream/puter')
-const {chromium}=createRequire(path.join(upstream,'package.json'))('playwright')
-const site=process.env.PUTER_TEST_URL || 'http://puter.localhost:4195'
-const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}),headless:true})
-const restart=process.argv.includes('--check-restart')
-const credentials=restart ? JSON.parse(await readFile(process.env.PUTER_TEST_IDENTITY,'utf8')) :
-  {username:'desktop'+Date.now().toString(36),password:randomBytes(18).toString('hex')}
-const {username,password}=credentials
-const original='\uFEFF第一行\r\n原始内容\r\n'
-const filename='中文 名称.txt'
-const folder='本机协作'
-const changed='第一行\n已保存的中文\n'
-async function account(page,route,payload){
-  return await page.evaluate(async({route,payload})=>{
-    const r=await fetch(route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
-    const data=await r.json()
-    if(!data.token)throw new Error(route+' returned HTTP '+r.status+': '+(data.error?.message || data.message || 'no session'))
-    return data.token
-  },{route,payload})
+const upstream = process.env.PUTER_UPSTREAM_DIR || path.resolve('upstream/puter')
+const { chromium } = createRequire(path.join(upstream, 'package.json'))('playwright')
+const site = process.env.PUTER_TEST_URL || 'http://puter.localhost:4195'
+const browser = await chromium.launch({
+  ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
+  headless: true
+})
+const restart = process.argv.includes('--check-restart')
+const credentials = restart
+  ? JSON.parse(await readFile(process.env.PUTER_TEST_IDENTITY, 'utf8'))
+  : { username: 'desktop' + Date.now().toString(36), password: 'aA1!' + randomBytes(18).toString('hex') }
+const { username, password } = credentials
+const original = '\uFEFF第一行\r\n原始内容\r\n'
+const filename = '中文 名称.txt'
+const folder = '本机协作'
+const changed = '第一行\n已保存的中文\n'
+async function screenshot(page, name) {
+  if (!process.env.PUTER_EVIDENCE_DIR) return
+  await mkdir(process.env.PUTER_EVIDENCE_DIR, { recursive: true })
+  await page.screenshot({ path: path.join(process.env.PUTER_EVIDENCE_DIR, name + '.png') })
 }
-async function tab(){
-  const ctx=await browser.newContext({serviceWorkers:'block'})
-  await ctx.route('**/*',r=>{
-    const u=new URL(r.request().url())
-    if(!['127.0.0.1','::1','[::1]','localhost','acde.local'].includes(u.hostname)&&!u.hostname.endsWith('.localhost'))return r.abort()
+async function account(page, route, payload) {
+  return await page.evaluate(
+    async ({ route, payload }) => {
+      const r = await fetch(route, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      const data = await r.json()
+      if (!data.token)
+        throw new Error(
+          route +
+            ' returned HTTP ' +
+            r.status +
+            ': ' +
+            (data.error?.message || data.message || 'no session')
+        )
+      return data.token
+    },
+    { route, payload }
+  )
+}
+async function tab() {
+  const ctx = await browser.newContext({ serviceWorkers: 'block' })
+  await ctx.route('**/*', (r) => {
+    const u = new URL(r.request().url())
+    if (
+      !['127.0.0.1', '::1', '[::1]', 'localhost', 'acde.local'].includes(u.hostname) &&
+      !u.hostname.endsWith('.localhost')
+    )
+      return r.abort()
     return r.continue()
   })
-  const p=await ctx.newPage()
-  p.on('pageerror',error=>console.log('Page script:',error.name,String(error.message).slice(0,160).replace(/eyJ[\w.-]+/g,'[session]')))
-  await p.goto(site+'/version')
+  const p = await ctx.newPage()
+  p.on('pageerror', (error) =>
+    console.log(
+      'Page script:',
+      error.name,
+      String(error.message)
+        .slice(0, 160)
+        .replace(/eyJ[\w.-]+/g, '[session]')
+    )
+  )
+  await p.goto(site + '/version')
   return p
 }
-async function desktop(p,token){
-  await p.evaluate(t=>localStorage.setItem('auth_token_v2',t),token)
-  await p.goto(site,{waitUntil:'domcontentloaded'})
+async function desktop(p, token) {
+  await p.evaluate((t) => localStorage.setItem('auth_token_v2', t), token)
+  await p.goto(site, { waitUntil: 'domcontentloaded' })
   try {
-    await p.locator('.dashboard-sidebar-item[data-section="files"]').first().click({timeout:45000})
-  } catch(error) {
-    console.log('Dashboard state:', (await p.locator('body').innerText()).slice(0,400))
+    await p.locator('.dashboard-sidebar-item[data-section="files"]').first().click({ timeout: 45000 })
+  } catch (error) {
+    console.log('Dashboard state:', (await p.locator('body').innerText()).slice(0, 400))
     throw error
   }
   console.log('Opened original Files dashboard')
 }
-const fileRow=(p,name)=>p.locator('.row[data-name='+JSON.stringify(name)+']').first()
-async function editorFrom(files){
-  const pages=files.context()
-  const item=fileRow(files,filename)
-  await item.dblclick({timeout:20000})
-  const limit=Date.now()+15000
-  while(Date.now()<limit){
-    for(const pg of pages.pages()){
-      for(const frame of pg.frames()){
-        if(frame.url().includes('/builtin/editor') && await frame.locator('#content').count()){
-          await frame.locator('#content:not(:disabled)').waitFor({timeout:10000}).catch(async e=>{throw new Error('Editor not ready: '+await frame.locator('#status').innerText())})
+const fileRow = (p, name) => p.locator('.row[data-name=' + JSON.stringify(name) + ']').first()
+async function editorFrom(files) {
+  const pages = files.context()
+  const item = fileRow(files, filename)
+  await item.dblclick({ timeout: 20000 })
+  const limit = Date.now() + 15000
+  while (Date.now() < limit) {
+    for (const pg of pages.pages()) {
+      for (const frame of pg.frames()) {
+        if (frame.url().includes('/builtin/editor') && (await frame.locator('#content').count())) {
+          await frame
+            .locator('#content:not(:disabled)')
+            .waitFor({ timeout: 10000 })
+            .catch(async (e) => {
+              throw new Error('Editor not ready: ' + (await frame.locator('#status').innerText()))
+            })
           return frame
         }
       }
     }
-    await new Promise(r=>setTimeout(r,150))
+    await new Promise((r) => setTimeout(r, 150))
   }
-  console.log('launch diagnostics',await files.locator('body').innerText().then(s=>s.slice(-450)),pages.pages().flatMap(p=>p.frames().map(f=>new URL(f.url()||'about:blank').pathname)))
+  console.log(
+    'launch diagnostics',
+    await files
+      .locator('body')
+      .innerText()
+      .then((s) => s.slice(-450)),
+    pages.pages().flatMap((p) => p.frames().map((f) => new URL(f.url() || 'about:blank').pathname))
+  )
   throw new Error('Files did not open the installed text editor')
 }
-try{
-  if(restart){
-    const p=await tab()
-    await desktop(p,await account(p,'/login',{username,password}))
-    await fileRow(p,folder).dblclick()
-    await fileRow(p,'重启留存.txt').waitFor()
-    assert.equal(await fileRow(p,'已更名.txt').count(),0)
-    const text=await p.evaluate(async({username,folder})=>(await puter.fs.read('/'+username+'/'+folder+'/重启留存.txt')).text(),{username,folder})
-    assert.equal(text,changed)
-    console.log('PASS fresh browser and backend process preserve account, folder, saved file, and previous deletion')
-  }else{
-  const a=await tab()
-  await account(a,'/signup',{username,password,email:username+'@puter.test'})
-  const tok=await account(a,'/login',{username,password})
-  console.log('PASS account registration and password login')
-  await desktop(a,tok)
-  await a.locator('.new-folder-btn').first().click()
-  await a.locator('.row .item-name-editor:visible').first().fill(folder)
-  await a.keyboard.press('Enter')
-  await fileRow(a,folder).dblclick()
-  await a.locator('#upload-file-dialog').setInputFiles({name:filename,mimeType:'text/plain',buffer:Buffer.from(original)})
-  await fileRow(a,filename).waitFor()
-  const b=await tab()
-  await desktop(b,await account(b,'/login',{username,password}))
-  await fileRow(b,folder).dblclick()
-  await fileRow(b,filename).waitFor()
-  console.log('PASS File Manager folder and UTF-8 upload in two sessions')
-  const editorA=await editorFrom(a)
-  const editorB=await editorFrom(b)
-  assert.equal(await editorA.locator('#content').inputValue(),'第一行\n原始内容\n')
-  await editorA.locator('#content').fill(changed)
-  await editorA.locator('#save').click()
-  await editorA.getByText('已保存',{exact:true}).waitFor()
-  await editorB.locator('#content').fill('旧版本的草稿')
-  await editorB.locator('#save').click()
-  await editorB.getByText(/文件已在其他窗口修改/).waitFor()
-  assert.equal(await editorB.locator('#content').inputValue(),'旧版本的草稿')
-  console.log('PASS Files opens real editor, save succeeds, stale save retains draft')
-  const reader=await tab()
-  await desktop(reader,await account(reader,'/login',{username,password}))
-  await fileRow(reader,folder).dblclick()
-  const reopened=await editorFrom(reader)
-  assert.equal(await reopened.locator('#content').inputValue(),changed)
-  const data=await reader.evaluate(async({username,folder,filename})=>{
-    return Array.from(new Uint8Array(await (await puter.fs.read('/'+username+'/'+folder+'/'+filename)).arrayBuffer()))
-  },{username,folder,filename})
-  assert.deepEqual(Buffer.from(data),Buffer.from('\uFEFF'+changed.replace(/\n/g,'\r\n')))
-  console.log('PASS re-login/reopen, original UTF-8 BOM and CRLF retained')
-  const reload=editorB.locator('#reload')
-  await reload.click()
-  await editorB.getByRole('button',{name:'放弃草稿并载入'}).click()
-  await editorB.getByText('已载入 · UTF-8',{exact:true}).waitFor()
-  assert.equal(await editorB.locator('#content').inputValue(),changed)
-  // Close the actual editor windows, returning focus to the original Files views.
-  for(const [files,edit] of [[a,editorA],[b,editorB]]){
-    await edit.getByRole('button',{name:'返回文件'}).click()
-    if(edit.page()===files)await files.locator('iframe[data-app="editor"]').waitFor({state:'hidden'})
+try {
+  if (restart) {
+    const p = await tab()
+    await desktop(p, await account(p, '/login', { username, password }))
+    await fileRow(p, folder).dblclick()
+    await fileRow(p, '重启留存.txt').waitFor()
+    assert.equal(await fileRow(p, '已更名.txt').count(), 0)
+    const text = await p.evaluate(
+      async ({ username, folder }) =>
+        (await puter.fs.read('/' + username + '/' + folder + '/重启留存.txt')).text(),
+      { username, folder }
+    )
+    assert.equal(text, changed)
+    console.log(
+      'PASS fresh browser and backend process preserve account, folder, saved file, and previous deletion'
+    )
+  } else {
+    let a = await tab()
+    await a.goto(site + '/?action=signup', { waitUntil: 'domcontentloaded' })
+    const signup = a.locator('form.signup-form:visible')
+    await signup.locator('[data-puter-offline-account]').check()
+    await signup.locator('[name="username"]').fill(username)
+    assert.equal(await signup.locator('[name="email"]').inputValue(), username + '@puter.test')
+    await signup.locator('[name="password"]').fill(password)
+    await signup.locator('[name="confirm_password"]').fill(password)
+    const registered = a.waitForResponse(
+      (res) => new URL(res.url()).pathname === '/signup' && res.request().method() === 'POST'
+    )
+    await signup.locator('.signup-btn').click()
+    assert.ok((await registered).ok(), 'Original signup form rejected the device-local account')
+    // Registration redirects the original dashboard. Exercise password login
+    // in a new independent session after that account has been committed.
+    await a.context().close()
+    a = await tab()
+    const tok = await account(a, '/login', { username, password })
+    console.log('PASS account registration and password login')
+    await desktop(a, tok)
+    await a.locator('.new-folder-btn').first().click()
+    await a.locator('.row .item-name-editor:visible').first().fill(folder)
+    await a.keyboard.press('Enter')
+    await fileRow(a, folder).dblclick()
+    await a
+      .locator('#upload-file-dialog')
+      .setInputFiles({ name: filename, mimeType: 'text/plain', buffer: Buffer.from(original) })
+    await fileRow(a, filename).waitFor()
+    const b = await tab()
+    await desktop(b, await account(b, '/login', { username, password }))
+    await fileRow(b, folder).dblclick()
+    await fileRow(b, filename).waitFor()
+    console.log('PASS File Manager folder and UTF-8 upload in two sessions')
+    const editorA = await editorFrom(a)
+    const editorB = await editorFrom(b)
+    assert.equal(await editorA.locator('#content').inputValue(), '第一行\n原始内容\n')
+    await editorA.locator('#content').fill(changed)
+    await editorA.locator('#save').click()
+    await editorA.getByText('已保存', { exact: true }).waitFor()
+    await screenshot(a, 'editor-saved')
+    await editorB.locator('#content').fill('旧版本的草稿')
+    await editorB.locator('#save').click()
+    await editorB.getByText(/文件已在其他窗口修改/).waitFor()
+    assert.equal(await editorB.locator('#content').inputValue(), '旧版本的草稿')
+    await screenshot(b, 'editor-conflict-draft')
+    console.log('PASS Files opens real editor, save succeeds, stale save retains draft')
+    const reader = await tab()
+    await desktop(reader, await account(reader, '/login', { username, password }))
+    await fileRow(reader, folder).dblclick()
+    const reopened = await editorFrom(reader)
+    assert.equal(await reopened.locator('#content').inputValue(), changed)
+    const data = await reader.evaluate(
+      async ({ username, folder, filename }) => {
+        return Array.from(
+          new Uint8Array(
+            await (await puter.fs.read('/' + username + '/' + folder + '/' + filename)).arrayBuffer()
+          )
+        )
+      },
+      { username, folder, filename }
+    )
+    assert.deepEqual(Buffer.from(data), Buffer.from('\uFEFF' + changed.replace(/\n/g, '\r\n')))
+    console.log('PASS re-login/reopen, original UTF-8 BOM and CRLF retained')
+    const reload = editorB.locator('#reload')
+    await reload.click()
+    await editorB.getByRole('button', { name: '放弃草稿并载入' }).click()
+    await editorB.getByText('已载入 · UTF-8', { exact: true }).waitFor()
+    assert.equal(await editorB.locator('#content').inputValue(), changed)
+    // Close the actual editor windows, returning focus to the original Files views.
+    for (const [files, edit] of [
+      [a, editorA],
+      [b, editorB]
+    ]) {
+      await edit.getByRole('button', { name: '返回文件' }).click()
+      if (edit.page() === files)
+        await files.locator('iframe[data-app="editor"]').waitFor({ state: 'hidden' })
+    }
+    await fileRow(a, filename).click()
+    await a.keyboard.press('F2')
+    await fileRow(a, filename).locator('.item-name-editor').fill('已更名.txt')
+    await a.keyboard.press('Enter')
+    await fileRow(b, '已更名.txt').waitFor({ timeout: 12000 })
+    await screenshot(b, 'second-window-renamed')
+    await fileRow(a, '已更名.txt').click()
+    await a.keyboard.press('Delete')
+    await fileRow(b, '已更名.txt').waitFor({ state: 'hidden', timeout: 12000 })
+    console.log('PASS live rename and trash in second isolated Files session')
+    if (process.env.PUTER_TEST_IDENTITY) {
+      await a
+        .locator('#upload-file-dialog')
+        .setInputFiles({ name: '重启留存.txt', mimeType: 'text/plain', buffer: Buffer.from(changed) })
+      await fileRow(b, '重启留存.txt').waitFor()
+      await writeFile(process.env.PUTER_TEST_IDENTITY, JSON.stringify(credentials), { mode: 0o600 })
+    }
   }
-  await fileRow(a,filename).click()
-  await a.keyboard.press('F2')
-  await fileRow(a,filename).locator('.item-name-editor').fill('已更名.txt')
-  await a.keyboard.press('Enter')
-  await fileRow(b,'已更名.txt').waitFor({timeout:12000})
-  await fileRow(a,'已更名.txt').click()
-  await a.keyboard.press('Delete')
-  await fileRow(b,'已更名.txt').waitFor({state:'hidden',timeout:12000})
-  console.log('PASS live rename and trash in second isolated Files session')
-  if(process.env.PUTER_TEST_IDENTITY){
-    await a.locator('#upload-file-dialog').setInputFiles({name:'重启留存.txt',mimeType:'text/plain',buffer:Buffer.from(changed)})
-    await fileRow(b,'重启留存.txt').waitFor()
-    await writeFile(process.env.PUTER_TEST_IDENTITY,JSON.stringify(credentials),{mode:0o600})
-  }
-  }
-} finally { await browser.close() }
+} finally {
+  await browser.close()
+}

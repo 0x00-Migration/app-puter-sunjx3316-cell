@@ -4,11 +4,11 @@
 
 ## 使用
 
-1. 在注册页输入用户名、密码，邮箱填同一用户名加 `@puter.test`。例如用户名 `lin` 配 `lin@puter.test`。这是本机保留地址，使用密码即可登录，账号记录仍标记邮箱未经验证。其他邮箱和既有邮件占位账户沿用上游的确认流程。
+1. 在原版注册页勾选“使用本机账户”，填用户名和密码。邮箱会随用户名生成，例如用户名 `lin` 对应 `lin@puter.test`。这是本机保留地址，使用密码即可登录，账号记录仍标记邮箱未经验证。取消勾选可恢复普通邮箱注册，其他邮箱和既有邮件占位账户沿用上游的确认流程。
 2. 在 Files 新建目录，然后上传文件。双击文本文件会打开包内编辑器。点击“保存”或按 Ctrl+S，点击“返回文件”回到原窗口。文件和账户保存在应用私有数据目录。
 3. 用同一账号打开第二个 Files 窗口，可以观察改名和移入回收站。两个编辑器都修改同一版本时，先成功保存的内容会保留。后保存的窗口显示冲突并保留当前草稿，可以复制草稿或明确选择重新载入。
 
-SQLite 版上游未预置可用的文本打开器。此移植把新编写的离线编辑器登记为真实 Files 文件处理器，取代指向在线 Notepad 的用途。它通过 Puter 签发的单文件读写链接访问文件，支持最大 1 MiB 的有效 UTF-8 文本，保留 UTF-8 BOM 以及统一的 LF 或 CRLF 换行。对混合换行文件，编辑保存会采用 CRLF。云 AI、在线应用商店和外部邮箱服务不在离线验收内。
+SQLite 版上游未预置可用的文本打开器。此移植把新编写的离线编辑器登记为真实 Files 文件处理器，取代指向在线 Notepad 的用途。它通过 Puter 签发的单文件读写链接访问文件，支持最大 1 MiB 的有效 UTF-8 文本，保留 UTF-8 BOM、LF、CRLF、旧式 CR 以及混排文件中保留的换行符。云 AI、在线应用商店和外部邮箱服务不在离线验收内。
 
 ## 构建与验证
 
@@ -25,4 +25,4 @@ acdev build
 
 构建目录为 `.acde`。CI 另将其归档为 `puter-linux-x86_64.tar`。独立预览可执行 `node tools/stage.mjs --preview`，然后运行 `node .puter-stage/preview/desktop/runtime/main.cjs`，打开 `http://puter.localhost:4195`。支持通过 `PUTER_DESKTOP_DATA` 指定独立的测试数据目录。
 
-`tests/files-browser.mjs` 在 Chromium 中使用真实注册、密码登录和原版 Files，拒绝非本机浏览器请求。`tests/package-cycles.mjs` 从构建产物中解压应用，使用两个全新的数据目录分别执行验收，每轮停机后重新启动进程并核验持久化。`tests/native.e2e.ts` 通过 acdev 启动真正的 Dopame 窗口并检查服务和页面。各测试的实际通过情况以对应提交的 Actions 日志为准。
+`tests/files-browser.mjs` 在 Chromium 中使用真实注册、密码登录和原版 Files，拒绝非本机浏览器请求。`tests/package-cycles.mjs` 从构建产物中解压应用，使用两个全新的数据目录分别执行验收，每轮停机后重新启动进程并核验持久化。包内载荷已有[两轮通过记录](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/runs/47036918887/job/144015335482)，两轮均包含中文文件保存、并发草稿保留、BOM/CRLF 字节核对、跨窗改名和回收，以及重启后读回文件。该作业另行记录了宿主当时缺少的 PipeWire 系统库。`tests/native.e2e.ts` 使用 acdev 另测真正的 Dopame 窗口启动。当前版本以对应提交的 Actions 日志为准。
