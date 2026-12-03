@@ -29,6 +29,11 @@ async function replace(name,from,to){
 const signup='dist/src/backend/services/user/SignupService.js'
 const localAlias="(String(body.email).toLowerCase() === String(body.username).toLowerCase() + '@puter.test')"
 await replace(signup,'!isTemp || gate.requiresEmailConfirmation','(!isTemp && !'+localAlias+') || gate.requiresEmailConfirmation')
+// Puter.js recognises 501 for this optional route and uses the original,
+// authenticated /batch uploader. The local object emulator stays behind Puter.
+await replace('dist/src/backend/controllers/fs/FSController.js',
+  'async startBatchWrites(req, res) {',
+  "async startBatchWrites(req, res) {\n            if (process.env.PUTER_DESKTOP_PRIVATE_STORAGE === '1') return res.status(501).end();")
 await replace('dist/src/backend/clients/dynamodb/DDBClient.js',"dynaliteInstance.listen(0, '127.0.0.1')","dynaliteInstance.listen(4199, '127.0.0.1')")
 if(!preview){
   if(process.platform!=='linux'||process.arch!=='x64'||process.versions.node.split('.')[0]!=='24')throw new Error('Build the Linux x64 artifact with Node.js 24')

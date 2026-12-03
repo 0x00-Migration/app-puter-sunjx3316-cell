@@ -13,12 +13,17 @@ let original = ''
 let savedSource = ''
 let formatted
 let selection
-let busy = false
+let loading = false
+let saving = false
+let requestedSave = null
 
 title.textContent = name
 document.title = name + ' · Puter'
+function canSave() {
+  return !loading && Boolean(writeUrl) && version !== null && reload.hidden
+}
 function update() {
-  save.disabled = busy || !writeUrl || version === null || content.value === original || !reload.hidden
+  save.disabled = !canSave() || saving || content.value === original
 }
 async function api(action, data) {
   const response = await fetch('/_desktop/text/' + action, {
@@ -30,7 +35,7 @@ async function api(action, data) {
   return result
 }
 async function load() {
-  busy = true
+  loading = true
   try {
     if (!readUrl) throw new Error('请从 Files 双击文本文件。')
     const file = await api('open')
@@ -46,39 +51,57 @@ async function load() {
     status.textContent = writeUrl ? '已载入 · UTF-8' : '只读 · UTF-8'
   } catch (error) {
     status.textContent = error.message
-  } finally { busy = false; update() }
+  } finally { loading = false; update() }
 }
 async function store() {
-  if (save.disabled) return
-  busy = true
-  update()
+  if (!canSave() || (!saving && content.value === original)) return
   const draft = content.value
   formatted.update(draft)
-  const source = formatted.serialize()
+  requestedSave = { draft, source: formatted.serialize() }
+  if (saving) return
+
+  saving = true
+  update()
+  status.textContent = '正在保存…'
   try {
-    const result = await api('save', { version, content: source, name })
-    version = result.version
-    original = draft
-    savedSource = source
-    status.textContent = content.value === draft ? '已保存' : '有未保存的更改'
+    while (requestedSave) {
+      const { draft, source } = requestedSave
+      requestedSave = null
+      if (source === savedSource) continue
+
+      const result = await api('save', { version, content: source, name })
+      version = result.version
+      original = draft
+      savedSource = source
+    }
+    status.textContent = content.value === original ? '已保存' : '有未保存的更改'
   } catch (error) {
     status.textContent = error.message
     if (error.status === 409) reload.hidden = false
-  } finally { busy = false; update() }
+  } finally {
+    requestedSave = null
+    saving = false
+    update()
+  }
 }
 content.addEventListener('beforeinput', () => {
   selection = { start: content.selectionStart, end: content.selectionEnd }
 })
-content.addEventListener('input', () => {
+content.addEventListener('input', event => {
+  // For a backward deletion, identical newlines can match the prefix up to
+  // the old caret. The new caret marks where the removed text actually started.
+  if (selection && selection.start === selection.end && event.inputType?.endsWith('Backward')) {
+    selection.start = content.selectionStart
+  }
   if (content.value === original) formatted = new EditorText(savedSource)
   else formatted.update(content.value, selection)
   selection = undefined
-  if (reload.hidden) status.textContent = content.value === original ? '已载入 · UTF-8' : '有未保存的更改'
+  if (reload.hidden && !saving) status.textContent = content.value === original ? '已载入 · UTF-8' : '有未保存的更改'
   update()
 })
 save.addEventListener('click', store)
 close.addEventListener('click', () => {
-  if (busy) return
+  if (loading || saving) return
   if (content.value !== original && close.textContent !== '放弃更改并关闭') {
     close.textContent = '放弃更改并关闭'
     return

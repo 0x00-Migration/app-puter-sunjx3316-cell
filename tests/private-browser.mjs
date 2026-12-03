@@ -58,6 +58,7 @@ export async function exercisePrivateWindows(sockets) {
   const connections = new Set()
   server.on('connection', (client) => {
     connections.add(client)
+    client.on('error', () => client.destroy())
     client.on('close', () => connections.delete(client))
   })
   server.listen(0, '127.0.0.1')

@@ -82,6 +82,7 @@ function persistentSecret(name){
 }
 async function start(){
   fs.mkdirSync(state,{recursive:true,mode:0o700});process.chdir(state)
+  process.env.PUTER_DESKTOP_PRIVATE_STORAGE='1'
   const {loadConfig}=require(path.join(root,'dist/src/backend/config.js'))
   const {PuterServer}=require(path.join(root,'dist/src/backend/server.js'))
   const cfg=loadConfig()

@@ -58,7 +58,7 @@ async function account(page, route, payload) {
   )
 }
 async function tab() {
-  const ctx = await browser.newContext({ serviceWorkers: 'block' })
+  const ctx = await browser.newContext({ serviceWorkers: 'block', locale: 'en-US' })
   await ctx.route('**/*', (r) => {
     const u = new URL(r.request().url())
     if (
@@ -115,6 +115,23 @@ async function uploadText(page, name, text) {
   const picker = page.waitForEvent('filechooser')
   await page.locator('.files-tab .upload-btn').click()
   await (await picker).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
+}
+const postedTo = (route) => (response) =>
+  response.request().method() === 'POST' && new URL(response.url()).pathname === route
+
+async function downloadText(page, name) {
+  await fileRow(page, name).click({ button: 'right' })
+  const downloadItem = page.locator('.context-menu-active .context-menu-item').filter({
+    has: page.locator('.contextmenu-label').filter({ hasText: /^Download$/ })
+  })
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    downloadItem.click()
+  ])
+  assert.equal(new URL(download.url()).origin, new URL(site).origin)
+  assert.equal(new URL(download.url()).pathname, '/down')
+  assert.equal(download.suggestedFilename(), name)
+  return readFile(await download.path())
 }
 async function editorFrom(files) {
   const pages = files.context()
@@ -215,7 +232,22 @@ try {
     await a.locator('.row .item-name-editor:visible').first().fill(folder)
     await a.keyboard.press('Enter')
     await enterFolder(a)
-    await uploadText(a, filename, original)
+    if (privateProxy) {
+      const [direct, fallback] = await Promise.all([
+        a.waitForResponse(postedTo('/fs/startBatchWrite')),
+        a.waitForResponse(postedTo('/batch')),
+        uploadText(a, filename, original)
+      ])
+      assert.equal(direct.status(), 501, 'Private storage must decline direct uploads')
+      assert.ok(fallback.ok(), 'The original batch upload did not succeed')
+      assert.ok(
+        (await fallback.request().headerValue('authorization'))?.startsWith('Bearer '),
+        'The original batch upload must use the signed-in account'
+      )
+      console.log('PASS browser upload falls back from HTTP 501 to the authenticated batch route')
+    } else {
+      await uploadText(a, filename, original)
+    }
     try {
       await fileRow(a, filename).waitFor()
     } catch (error) {
@@ -231,6 +263,8 @@ try {
     await enterFolder(b)
     await fileRow(b, filename).waitFor()
     console.log('PASS File Manager folder and UTF-8 upload in two sessions')
+    assert.deepEqual(await downloadText(b, filename), Buffer.from(original))
+    console.log('PASS File Manager downloads the original filename and bytes in a separate session')
     const editorA = await editorFrom(a)
     const editorB = await editorFrom(b)
     assert.equal(await editorA.locator('#content').inputValue(), '第一行\n原始内容\n')

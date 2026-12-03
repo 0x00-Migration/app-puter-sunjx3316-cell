@@ -18,12 +18,21 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
       { timeout: 180000 }
     )
     .toBe(true)
-  await expect
-    .poll(
-      () => app!.evaluate('Boolean(window.puter && document.body && document.body.innerText.trim())'),
-      { timeout: 60000 }
-    )
-    .toBe(true)
+  try {
+    await expect
+      .poll(
+        () => app!.evaluate("Boolean(location.pathname === '/dashboard' && window.puter && document.body?.innerText.trim())"),
+        { timeout: 60000 }
+      )
+      .toBe(true)
+  } catch (error) {
+    console.log('Puter initial window:', await app!.evaluate(`JSON.stringify({
+      path: location.pathname,
+      launcher: document.querySelector('#status')?.textContent,
+      hasSdk: Boolean(window.puter),
+    })`))
+    throw error
+  }
   console.log('Native window opened the original Puter GUI without a manual refresh')
   const evidence = path.resolve('.acde/native-evidence')
   await mkdir(evidence, { recursive: true })
@@ -34,7 +43,7 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   const folder = '原生文件'
   const filename = '记录.txt'
   const row = (name: string) => app!.locator('.row[data-name=' + JSON.stringify(name) + ']').first()
-  await app!.evaluate("location.assign('/?action=signup'); true")
+  await app!.evaluate("location.assign('/dashboard?action=signup'); true")
   const signup = app!.locator('form.signup-form')
   await signup.locator('[data-puter-offline-account]').waitFor({ timeout: 45000 })
   await signup.locator('[data-puter-offline-account]').click()
@@ -57,7 +66,7 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
       { timeout: 45000 }
     )
     .toBe(true)
-  await app!.evaluate("location.assign('/'); true")
+  await app!.evaluate("location.assign('/dashboard'); true")
   await app!.locator('.dashboard-sidebar-item[data-section="files"]').first().click({ timeout: 45000 })
   console.log('Native window registered a local account and opened original Files')
   await app!.locator('.new-folder-btn').first().click()
