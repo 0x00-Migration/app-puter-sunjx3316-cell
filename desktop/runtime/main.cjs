@@ -6,11 +6,13 @@ const http = require('node:http')
 const { randomBytes } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 const { handler: createTextHandler } = require('./text-service.cjs')
+const { relay, upgrade } = require('./http-relay.cjs')
 
 const root = path.resolve(__dirname,'../..')
 const state = path.resolve(process.env.ACDE_APP_DATA || process.env.PUTER_DESKTOP_DATA || path.join(root,'.local-state'))
 const native = Boolean(process.env.ACDE_APP_SOCKETS)
 const mainPort=4195, apiPort=4196, upstreamPort=4197, storagePort=4198, databasePort=4199
+const guiPort = native && process.env.PUTER_DESKTOP_BOOTSTRAP === '1' ? 4200 : mainPort
 const domain = native ? 'acde.local' : 'puter.localhost'
 const guiOrigin = native ? 'http://acde.local' : 'http://puter.localhost:' + mainPort
 const apiOrigin = native ? 'http://localhost:' + apiPort : 'http://api.puter.localhost:' + mainPort
@@ -53,27 +55,6 @@ function forward(source,upstreamHost) {
   delete headers['x-forwarded-host']; delete headers['x-forwarded-proto']
   return { ...dial(upstreamPort), method:source.method, path:source.url, headers }
 }
-function relay(req,res,host){
-  const proxy=http.request(forward(req,host), response=>{
-    res.writeHead(response.statusCode || 502,response.headers); response.pipe(res)
-  })
-  proxy.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end()})
-  req.on('aborted',()=>proxy.destroy()); req.pipe(proxy)
-}
-function upgrade(req,socket,head,host){
-  const proxy=http.request(forward(req,host))
-  proxy.on('upgrade',(response,remote,prefix)=>{
-    const lines=['HTTP/1.1 101 Switching Protocols']
-    for(let i=0;i<response.rawHeaders.length;i+=2)lines.push(response.rawHeaders[i]+': '+response.rawHeaders[i+1])
-    socket.write(lines.join('\r\n')+'\r\n\r\n')
-    if(prefix.length)socket.write(prefix)
-    if(head.length)remote.write(head)
-    socket.on('error',()=>remote.destroy());remote.on('error',()=>socket.destroy())
-    socket.pipe(remote).pipe(socket)
-  })
-  proxy.on('error',()=>socket.destroy()); proxy.on('response',()=>socket.destroy());proxy.end()
-}
-
 function persistentSecret(name){
   const file=path.join(state,name)
   try {fs.writeFileSync(file,randomBytes(48).toString('hex'),{flag:'wx',mode:0o600})}
@@ -114,13 +95,13 @@ async function start(){
         return
       }
       if(!api && req.url.startsWith('/_desktop/text/'))return void text(req,res)
-      return relay(req,res,target(req))
+      return relay(req,res,forward(req,target(req)))
     })
-    server.on('upgrade',(req,stream,head)=>upgrade(req,stream,head,target(req)))
+    server.on('upgrade',(req,stream,head)=>upgrade(req,stream,head,forward(req,target(req))))
     return new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve)})
   }
   if(native)await startGateway(apiPort,true)
-  await startGateway(mainPort,false)
+  await startGateway(guiPort,false)
   console.log('Puter desktop ready '+guiOrigin)
 }
 start().catch(error=>{console.error(error);process.exitCode=1;process.exit(1)})

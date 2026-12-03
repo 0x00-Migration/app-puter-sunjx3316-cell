@@ -30,6 +30,54 @@ const original = '\uFEFF第一行\r\n原始内容\r\n'
 const filename = '中文 名称.txt'
 const folder = '本机协作'
 const changed = '第一行\n已保存的中文\n'
+const homePath = '/' + username
+const folderPath = homePath + '/' + folder
+const filesRequests = new WeakMap()
+const filesPreferences = new Set(['view_mode', 'sort_column', 'sort_direction', 'column_widths'])
+const diagnosticDirectories = new Map([
+  [homePath, 'Home'],
+  [folderPath, 'test folder'],
+  [homePath + '/templates', 'templates']
+])
+function trackFilesRequests(page) {
+  const recent = []
+  const active = new WeakMap()
+  page.on('request', (request) => {
+    if (request.method() !== 'POST') return
+    const route = new URL(request.url()).pathname
+    if (route !== '/fs/readdir' && route !== '/drivers/call') return
+    let body
+    try {
+      body = request.postDataJSON()
+    } catch {
+      return
+    }
+    let operation
+    if (route === '/fs/readdir') {
+      operation = 'readdir ' + (diagnosticDirectories.get(body?.path) || 'other')
+    } else if (
+      body?.interface === 'puter-kvstore' &&
+      body.method === 'get' &&
+      filesPreferences.has(body.args?.key)
+    ) {
+      operation = 'kv.get ' + body.args.key
+    }
+    if (!operation) return
+    const record = { operation, result: 'pending' }
+    active.set(request, record)
+    recent.push(record)
+    if (recent.length > 20) recent.shift()
+  })
+  page.on('response', (response) => {
+    const record = active.get(response.request())
+    if (record) record.result = response.status()
+  })
+  page.on('requestfailed', (request) => {
+    const record = active.get(request)
+    if (record) record.result = request.failure()?.errorText || 'failed'
+  })
+  filesRequests.set(page, recent)
+}
 async function screenshot(page, name) {
   if (!process.env.PUTER_EVIDENCE_DIR) return
   await mkdir(process.env.PUTER_EVIDENCE_DIR, { recursive: true })
@@ -69,6 +117,7 @@ async function tab() {
     return r.continue()
   })
   const p = await ctx.newPage()
+  trackFilesRequests(p)
   if (privateProxy) {
     p.on('requestfailed', (req) => {
       const u = new URL(req.url())
@@ -97,19 +146,36 @@ async function desktop(p, token) {
   await p.goto(site, { waitUntil: 'domcontentloaded' })
   try {
     await p.locator('.dashboard-sidebar-item[data-section="files"]').first().click({ timeout: 45000 })
+    // The sidebar is interactive while Files still loads preferences and its
+    // initial directory. Wait for that directory before using its controls.
+    await currentDirectory(p, homePath).waitFor({ timeout: 45000 })
+    await p.locator('.files-tab .files-loading-overlay').waitFor({ state: 'hidden' })
+    assert.equal(
+      await p.locator('.files-tab .files-notice:not(.files-empty-notice)').isVisible(),
+      false,
+      'Files could not read Home'
+    )
   } catch (error) {
-    console.log('Dashboard state:', (await p.locator('body').innerText()).slice(0, 400))
+    console.log('Files Home requests:', filesRequests.get(p))
     throw error
   }
-  console.log('Opened original Files dashboard')
+  const failedPreferences = filesRequests.get(p).filter(({ operation, result }) =>
+    operation.startsWith('kv.get ') && typeof result === 'number' && result >= 400
+  )
+  if (failedPreferences.length) console.log('Files Home loaded with preference errors:', failedPreferences)
+  console.log('Opened original Files dashboard and loaded Home')
 }
+const currentDirectory = (page, absPath) =>
+  page.locator('.files-tab .path-breadcrumbs .dirname[aria-current="page"][data-path=' + JSON.stringify(absPath) + ']')
 const fileRow = (p, name) => p.locator('.row[data-name=' + JSON.stringify(name) + ']').first()
 async function enterFolder(page) {
-  await fileRow(page, folder).dblclick()
-  await page
-    .locator('.path-breadcrumbs .dirname[aria-current="page"]')
-    .filter({ hasText: folder })
-    .waitFor()
+  try {
+    await fileRow(page, folder).dblclick()
+    await currentDirectory(page, folderPath).waitFor()
+  } catch (error) {
+    console.log('Files requests before opening the test folder:', filesRequests.get(page))
+    throw error
+  }
 }
 async function uploadText(page, name, text) {
   const picker = page.waitForEvent('filechooser')

@@ -43,6 +43,7 @@ if(!preview){
   await cp(nodeLicense,path.join(target,'bin/LICENSE.node'))
   const bundle=path.join(project,'bundle')
   await mkdir(bundle,{recursive:true})
+  await cp(path.join(project,'launch.html'),path.join(bundle,'launch.html'))
   execFileSync('tar',['-czf',path.join(bundle,'puter-runtime.tgz'),'-C',target,'.'],{stdio:'inherit'})
 }
 console.log('Staged pinned Puter '+pin+' at '+target)

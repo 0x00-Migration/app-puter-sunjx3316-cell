@@ -1,14 +1,61 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { access, mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { access, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import httpRelay from './desktop/runtime/http-relay.cjs'
 
 const here=path.dirname(fileURLToPath(import.meta.url))
 const archive=path.resolve(here,'../web/puter-runtime.tgz')
 const data=process.env.ACDE_APP_DATA
-if (!data || !process.env.ACDE_APP_SOCKETS || process.platform!=='linux') throw new Error('The packaged Puter backend requires the Dopame Linux private backend channel.')
+const sockets=process.env.ACDE_APP_SOCKETS
+if (!data || !sockets || process.platform!=='linux') throw new Error('The packaged Puter backend requires the Dopame Linux private backend channel.')
+const launch=await readFile(path.resolve(here,'../web/launch.html'))
+const guiSocket=path.join(sockets,'4200.sock')
+let child
+let ready=false
+const destination=req=>({socketPath:guiSocket,method:req.method,path:req.url,headers:req.headers})
+async function guiReady(){
+  if(child && !ready && await access(guiSocket).then(()=>true,()=>false))ready=true
+  return ready
+}
+const gateway=createServer(async (req,res)=>{
+  const route=req.url.split('?')[0]
+  const method=req.method
+  const wantsPage=(method==='GET' || method==='HEAD') &&
+    (route==='/' || route==='/dashboard' || req.headers.accept?.includes('text/html'))
+  // This host restarts the backend on top-level navigation. Wait for the
+  // private worker on the destination so the launcher cannot open itself.
+  const waitForDocument=wantsPage && route!=='/'
+  const until=Date.now()+60000
+  while(waitForDocument && !res.destroyed && !await guiReady() && Date.now()<until)await delay(200)
+  if(res.destroyed)return
+  await guiReady()
+  if(ready)return httpRelay.relay(req,res,destination(req))
+  if(wantsPage && !waitForDocument){
+    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'})
+    return res.end(method==='HEAD' ? undefined : launch)
+  }
+  res.writeHead(503,{'cache-control':'no-store','retry-after':'1'})
+  res.end('Puter is starting')
+})
+gateway.on('upgrade',(req,socket,head)=>{
+  if(ready)httpRelay.upgrade(req,socket,head,destination(req))
+  else socket.destroy()
+})
+// Keep the public app socket bound during decompression and after the handoff.
+await new Promise((resolve,reject)=>gateway.once('error',reject).listen(4195,'127.0.0.1',resolve))
+const stop=()=>{
+  gateway.close()
+  if(child)child.proc.kill('SIGTERM')
+  else process.exit(0)
+}
+process.once('SIGTERM',stop)
+process.once('SIGINT',stop)
+process.once('exit',()=>child?.proc.kill('SIGTERM'))
 const digest=createHash('sha256')
 for await(const part of createReadStream(archive))digest.update(part)
 const installs=path.join(data,'engines')
@@ -26,10 +73,8 @@ try{await access(path.join(dest,'desktop/runtime/main.cjs'))}catch(error){
     try{await rename(scratch,dest)}catch(e){if(!['EEXIST','ENOTEMPTY'].includes(e.code))throw e}
   }finally{await rm(scratch,{recursive:true,force:true})}
 }
-// The host delivers lifecycle frames on descriptor 3 to the process owning the
-// listening sockets. Pass that same descriptor through the bootstrap process.
-const stdio=process.env.ACDE_APP_CONTROL==='fd' ? ['inherit','inherit','inherit',3] : 'inherit'
-const child=run(path.join(dest,'bin/node'),['--require',path.join(here,'acde-listen.js'),path.join(dest,'desktop/runtime/main.cjs')],{stdio,env:{...process.env,OTEL_SDK_DISABLED:'true'}})
-process.once('SIGTERM',()=>child.proc.kill('SIGTERM'))
-process.once('SIGINT',()=>child.proc.kill('SIGINT'))
-await child.done
+// The gateway owns the host control channel and sends SIGTERM to the worker.
+const env={...process.env,PUTER_DESKTOP_BOOTSTRAP:'1',OTEL_SDK_DISABLED:'true'}
+delete env.ACDE_APP_CONTROL
+child=run(path.join(dest,'bin/node'),['--require',path.join(here,'acde-listen.js'),path.join(dest,'desktop/runtime/main.cjs')],{stdio:'inherit',env})
+try{await child.done}finally{gateway.close()}

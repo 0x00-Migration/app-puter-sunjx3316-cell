@@ -4,7 +4,7 @@
   "id": "puter",
   "label": "Puter",
   "icon": "computer",
-  "entry": "launch.html",
+  "entry": "/",
   "framework": "none",
   "public": "bundle",
   "backend": { "entry": "server.mjs", "port": 4195 },
