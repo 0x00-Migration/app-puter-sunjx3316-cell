@@ -17,6 +17,7 @@ const launch=await readFile(path.resolve(here,'../web/launch.html'))
 const guiSocket=path.join(sockets,'4200.sock')
 let child
 let ready=false
+let stopping=false
 const destination=req=>({socketPath:guiSocket,method:req.method,path:req.url,headers:req.headers})
 async function guiReady(){
   if(child && !ready && await access(guiSocket).then(()=>true,()=>false))ready=true
@@ -49,6 +50,8 @@ gateway.on('upgrade',(req,socket,head)=>{
 // Keep the public app socket bound during decompression and after the handoff.
 await new Promise((resolve,reject)=>gateway.once('error',reject).listen(4195,'127.0.0.1',resolve))
 const stop=()=>{
+  if(stopping)return
+  stopping=true
   gateway.close()
   if(child)child.proc.kill('SIGTERM')
   else process.exit(0)
@@ -63,7 +66,14 @@ await mkdir(installs,{recursive:true,mode:0o700})
 const dest=path.join(installs,digest.digest('hex'))
 function run(file,args,options){
   const proc=spawn(file,args,options)
-  return {proc,done:new Promise((resolve,reject)=>{proc.once('error',reject);proc.once('exit',(code,signal)=>code===0?resolve():reject(new Error(file+' exited '+(code??signal))))})}
+  const done=new Promise((resolve,reject)=>{
+    proc.once('error',reject)
+    proc.once('exit',(code,signal)=>{
+      if(code===0 || (stopping && signal==='SIGTERM'))resolve()
+      else reject(new Error(file+' exited '+(code??signal)))
+    })
+  })
+  return {proc,done}
 }
 try{await access(path.join(dest,'desktop/runtime/main.cjs'))}catch(error){
   if(error.code!=='ENOENT')throw error
