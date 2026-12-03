@@ -131,14 +131,10 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
       { timeout: 20000 }
     )
     .toBe(true)
-  await app!.evaluate(
-    `(()=>{const d=${editor},t=d.querySelector('[data-editor-control=content]');t.value='原生保存成功';t.dispatchEvent(new Event('input',{bubbles:true}));d.querySelector('[data-editor-control=save]').click();return true})()`
-  )
-  await expect
-    .poll(() => app!.evaluate(`${editor}?.querySelector('[data-editor-control=status]')?.textContent`), {
-      timeout: 15000
-    })
-    .toBe('已保存')
+  const editorRegion = app!.getByRole('region', { name: filename, exact: true })
+  await editorRegion.getByRole('textbox', { name: '文本内容', exact: true }).fill('原生保存成功')
+  await editorRegion.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(editorRegion.getByRole('status')).toHaveText('已保存', { timeout: 15000 })
   const filePath = '/' + username + '/' + folder + '/' + filename
   await expect
     .poll(
@@ -147,6 +143,6 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
       { timeout: 15000 }
     )
     .toBe('原生保存成功')
-  console.log('Native Files uploaded, opened and saved Chinese text through the actual installed editor')
+  console.log('Native Files uploaded, opened and saved Chinese text through the named editor controls')
   await app!.screenshot({ path: path.join(evidence, 'native-saved.png') })
 })

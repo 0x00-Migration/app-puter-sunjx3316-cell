@@ -18,7 +18,7 @@
 
     mounted.add(frame)
     frame.style.display = 'none'
-    const editor = document.createElement('main')
+    const editor = document.createElement('section')
     editor.className = 'puter-text-editor'
     frame.after(editor)
     window.mountPuterTextEditor(editor, url, () => window.jQuery(editorWindow).close())

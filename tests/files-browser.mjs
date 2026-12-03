@@ -179,7 +179,7 @@ async function enterFolder(page) {
 }
 async function uploadText(page, name, text) {
   const picker = page.waitForEvent('filechooser')
-  await page.locator('.files-tab .upload-btn').click()
+  await page.getByRole('button', { name: 'Upload', exact: true }).press('Enter')
   await (await picker).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
 }
 const postedTo = (route) => (response) =>
@@ -234,6 +234,7 @@ try {
   if (restart) {
     const p = await tab()
     await desktop(p, await account(p, '/login', { username, password }))
+    await p.locator('.files-tab .files.files-grid-view').waitFor()
     await enterFolder(p)
     await fileRow(p, '重启留存.txt').waitFor()
     assert.equal(await fileRow(p, '已更名.txt').count(), 0)
@@ -244,7 +245,7 @@ try {
     )
     assert.equal(text, changed)
     console.log(
-      'PASS fresh browser and backend process preserve account, folder, saved file, and previous deletion'
+      'PASS fresh browser and backend process preserve account, Files view, folder, saved file, and previous deletion'
     )
   } else {
     let a = await tab()
@@ -302,7 +303,7 @@ try {
     assert.deepEqual(accountChecks, { externalNeedsConfirmation: true, wrongPasswordAccepted: false })
     console.log('PASS account registration and password login')
     await desktop(a, tok)
-    await a.locator('.new-folder-btn').first().click()
+    await a.getByRole('button', { name: 'New folder', exact: true }).press('Enter')
     await a.locator('.row .item-name-editor:visible').first().fill(folder)
     await a.keyboard.press('Enter')
     await enterFolder(a)
@@ -341,10 +342,14 @@ try {
     console.log('PASS File Manager downloads the original filename and bytes in a separate session')
     const editorA = await editorFrom(a)
     const editorB = await editorFrom(b)
-    assert.equal(await editorA.locator('#content').inputValue(), '第一行\n原始内容\n')
-    await editorA.locator('#content').fill(changed)
-    await editorA.locator('#save').click()
-    await editorA.getByText('已保存', { exact: true }).waitFor()
+    const documentA = editorA.getByRole('region', { name: filename, exact: true })
+    const textA = documentA.getByRole('textbox', { name: '文本内容', exact: true })
+    await textA.waitFor({ timeout: 5000 })
+    assert.equal(await textA.inputValue(), '第一行\n原始内容\n')
+    await textA.fill(changed)
+    await documentA.getByRole('button', { name: '保存', exact: true }).press('Enter')
+    await documentA.getByRole('status').filter({ hasText: /^已保存$/ }).waitFor()
+    console.log('PASS keyboard activates named Files controls and saves inside the named editor region')
     await screenshot(a, 'editor-saved')
     await editorB.locator('#content').fill('旧版本的草稿')
     await editorB.locator('#save').click()
@@ -433,6 +438,10 @@ try {
     if (process.env.PUTER_TEST_IDENTITY) {
       await uploadText(a, '重启留存.txt', changed)
       await fileRow(b, '重启留存.txt').waitFor()
+      await a.locator('.files-tab .view-toggle-btn').click()
+      await a.locator('.context-menu-active .contextmenu-label').getByText('Grid', { exact: true }).click()
+      await a.locator('.files-tab .files.files-grid-view').waitFor()
+      await a.waitForFunction(async () => (await puter.kv.get('view_mode')) === 'grid')
       await writeFile(process.env.PUTER_TEST_IDENTITY, JSON.stringify(credentials), { mode: 0o600 })
     }
   }

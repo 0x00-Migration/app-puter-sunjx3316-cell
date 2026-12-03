@@ -1,4 +1,6 @@
 (() => {
+  let editorCount = 0
+
   function mount(root, url, dismiss, standalone = false) {
     root.innerHTML = `
       <header>
@@ -40,6 +42,14 @@
     let requestedSave = null
 
     title.textContent = name
+    if (!standalone) {
+      const prefix = 'puter-editor-' + ++editorCount
+      title.id = prefix + '-name'
+      status.id = prefix + '-status'
+    }
+    root.lang = 'zh-CN'
+    root.setAttribute('aria-labelledby', title.id)
+    content.setAttribute('aria-describedby', status.id)
     if (standalone) document.title = name + ' · Puter'
     function canSave() {
       return !loading && Boolean(writeUrl) && version !== null && reload.hidden
