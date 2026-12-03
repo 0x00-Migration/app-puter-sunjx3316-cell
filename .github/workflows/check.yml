@@ -31,11 +31,9 @@ jobs:
       - run: acdev --version | grep -F '1.2.3'
       - run: bun install --frozen-lockfile
       - name: Build the original Puter server, GUI, SDK and worker library
-        working-directory: upstream/puter
         run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          npm run build:workerLib
+          (cd upstream/puter && npm ci --no-audit --no-fund)
+          node tools/build-puter.mjs
       - name: Stage the offline Linux runtime
         run: node tools/stage.mjs
       - run: acdev check --platform linux

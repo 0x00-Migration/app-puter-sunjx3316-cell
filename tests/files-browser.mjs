@@ -219,10 +219,10 @@ async function downloadText(page, name) {
   assert.equal(download.suggestedFilename(), name)
   return readFile(await download.path())
 }
-async function editorFrom(files, name = filename) {
+async function editorFrom(files, name = filename, position) {
   const pages = files.context()
   const item = fileRow(files, name)
-  await item.dblclick({ timeout: 20000 })
+  await item.dblclick({ timeout: 20000, position })
   const limit = Date.now() + 15000
   while (Date.now() < limit) {
     for (const pg of pages.pages()) {
@@ -253,6 +253,60 @@ async function editorFrom(files, name = filename) {
 const filesView = (page, mode) => page.locator(
   mode === 'grid' ? '.files-tab .files-grid-view:not(.files-grid-view-sm)' : '.files-tab .files-list-view'
 )
+
+async function verifyFilesWindow(page) {
+  const name = '同窗口协作.txt'
+  const newName = '同窗口已改名.txt'
+  const editorWindow = page.locator('.window[data-app="editor"]')
+  await editorWindow.waitFor({ state: 'detached' })
+  await uploadText(page, name, '原始内容\n')
+  const open = page.getByRole('button', { name: 'Open in a new Files window', exact: true })
+  const explorer = page.locator('.window.puter-files-window')
+  const item = (filename) => explorer.locator('.item[data-name=' + JSON.stringify(filename) + ']')
+  const closeExplorer = async () => {
+    await explorer.locator('.window-close-btn').click()
+    await explorer.waitFor({ state: 'detached' })
+  }
+  await open.click()
+  await item(name).waitFor()
+  await explorer.locator('.window-navbar-btn-up').click()
+  await page.locator('.window.puter-files-window[data-path=' + JSON.stringify(path.posix.dirname(folderPath)) + ']').waitFor()
+  await currentDirectory(page, folderPath).waitFor()
+  await closeExplorer()
+
+  await open.click()
+  await item(name).waitFor()
+  const first = await editorFrom(page, name, { x: 10, y: 10 })
+  await item(name).dblclick({ position: { x: 10, y: 10 } })
+  const secondWindow = page.locator('.window[data-app="editor"][data-puter-files-view]')
+  const second = secondWindow.locator('iframe').contentFrame()
+  await second.locator('#content:not(:disabled)').waitFor()
+  assert.equal(await editorWindow.count(), 2, 'The original Files views opened independent editor windows')
+  await second.locator('#content').fill('仍在第二个窗口的草稿')
+  await first.locator('#content').fill('第一个窗口已保存')
+  await first.getByRole('button', { name: '保存', exact: true }).click()
+  await first.getByRole('status').filter({ hasText: /^已保存$/ }).waitFor()
+  await first.getByRole('button', { name: '返回文件' }).click()
+  await second.getByRole('button', { name: '保存', exact: true }).click()
+  await second.getByText(/文件已在其他窗口修改/).waitFor()
+  assert.equal(await second.locator('#content').inputValue(), '仍在第二个窗口的草稿')
+  await second.getByRole('button', { name: '返回文件' }).click()
+  await second.getByRole('button', { name: '放弃更改并关闭' }).click()
+  await secondWindow.waitFor({ state: 'detached' })
+
+  const row = fileRow(page, name)
+  await row.click({ position: { x: 10, y: 10 } })
+  await page.keyboard.press('F2')
+  await row.locator('.item-name-editor').fill(newName)
+  await page.keyboard.press('Enter')
+  await item(newName).waitFor({ state: 'attached' })
+  await fileRow(page, newName).click({ position: { x: 10, y: 10 } })
+  await page.keyboard.press('Delete')
+  await item(newName).waitFor({ state: 'detached' })
+  await closeExplorer()
+  console.log('PASS original in-app Files windows navigate independently and share edits without losing drafts')
+}
+
 async function verifyRetainedState(page) {
   await desktop(page, await account(page, '/login', credentials))
   assert.equal(await page.evaluate(() => window.user?.username), username)
@@ -468,6 +522,7 @@ try {
     await a.keyboard.press('Delete')
     await fileRow(b, renamed[round]).waitFor({ state: 'hidden', timeout: 12000 })
     console.log('PASS live rename and trash in second isolated Files session')
+    await verifyFilesWindow(a)
     if (identityFile) {
       await uploadText(a, retainedName, '待编辑\n')
       const retainedEditor = await editorFrom(a, retainedName)
