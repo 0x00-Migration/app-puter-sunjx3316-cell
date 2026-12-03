@@ -24,10 +24,11 @@ const backend = spawn('bun', ['--preload', './acde-listen.js', 'server.js'], {
     ACDE_APP_ID: 'puter',
     ACDE_APP_DATA: data,
     ACDE_APP_SOCKETS: sockets,
+    ACDE_APP_CONTROL: 'fd',
     PORT: '4195',
     NODE_ENV: 'production'
   },
-  stdio: ['ignore', log.fd, log.fd]
+  stdio: ['ignore', log.fd, log.fd, 'pipe']
 })
 const exited = once(backend, 'exit')
 function get(port, host, route) {

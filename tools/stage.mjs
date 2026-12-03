@@ -34,6 +34,8 @@ if(!preview){
   if(process.platform!=='linux'||process.arch!=='x64'||process.versions.node.split('.')[0]!=='24')throw new Error('Build the Linux x64 artifact with Node.js 24')
   await mkdir(path.join(target,'bin'),{recursive:true})
   await cp(process.execPath,path.join(target,'bin/node'))
+  const nodeLicense=path.resolve(path.dirname(process.execPath),'../LICENSE')
+  await cp(nodeLicense,path.join(target,'bin/LICENSE.node'))
   const bundle=path.join(project,'bundle')
   await mkdir(bundle,{recursive:true})
   execFileSync('tar',['-czf',path.join(bundle,'puter-runtime.tgz'),'-C',target,'.'],{stdio:'inherit'})

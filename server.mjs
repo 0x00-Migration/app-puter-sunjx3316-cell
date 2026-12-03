@@ -26,7 +26,10 @@ try{await access(path.join(dest,'desktop/runtime/main.cjs'))}catch(error){
     try{await rename(scratch,dest)}catch(e){if(!['EEXIST','ENOTEMPTY'].includes(e.code))throw e}
   }finally{await rm(scratch,{recursive:true,force:true})}
 }
-const child=run(path.join(dest,'bin/node'),['--require',path.join(here,'acde-listen.js'),path.join(dest,'desktop/runtime/main.cjs')],{stdio:'inherit',env:{...process.env,OTEL_SDK_DISABLED:'true'}})
+// The host delivers lifecycle frames on descriptor 3 to the process owning the
+// listening sockets. Pass that same descriptor through the bootstrap process.
+const stdio=process.env.ACDE_APP_CONTROL==='fd' ? ['inherit','inherit','inherit',3] : 'inherit'
+const child=run(path.join(dest,'bin/node'),['--require',path.join(here,'acde-listen.js'),path.join(dest,'desktop/runtime/main.cjs')],{stdio,env:{...process.env,OTEL_SDK_DISABLED:'true'}})
 process.once('SIGTERM',()=>child.proc.kill('SIGTERM'))
 process.once('SIGINT',()=>child.proc.kill('SIGINT'))
 await child.done

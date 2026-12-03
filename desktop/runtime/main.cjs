@@ -16,30 +16,19 @@ const guiOrigin = native ? 'http://acde.local' : 'http://puter.localhost:' + mai
 const apiOrigin = native ? 'http://localhost:' + apiPort : 'http://api.puter.localhost:' + mainPort
 const apiHost = 'api.' + domain
 const internalPorts = new Set([upstreamPort,storagePort,databasePort])
-const servicePorts = new WeakMap()
 const listen = net.Server.prototype.listen
-const address = net.Server.prototype.address
 net.Server.prototype.listen = function (...args) {
   const options=args[0]
   const port=Number(typeof options==='object' && options!==null ? options.port : options)
   if(internalPorts.has(port)){
-    servicePorts.set(this,port)
-    // Fauxqs 2.x hardcodes 0.0.0.0 even when Puter requests loopback.
-    // The host preload handles these same calls as private Unix sockets.
-    if(!native){
-      if(typeof options==='object') args[0]={...options,host:'127.0.0.1'}
-      else if(typeof args[1]==='string') args[1]='127.0.0.1'
-      else args.splice(1,0,'127.0.0.1')
-    }
+    // Fauxqs supplies 0.0.0.0 even when Puter requests loopback. The Dopame
+    // preload maps this listener to a Unix socket and advertises this logical
+    // address to Fastify and Dynalite when they build their internal URLs.
+    if(typeof options==='object') args[0]={...options,host:'127.0.0.1'}
+    else if(typeof args[1]==='string') args[1]='127.0.0.1'
+    else args.splice(1,0,'127.0.0.1')
   }
   return listen.apply(this,args)
-}
-net.Server.prototype.address = function () {
-  const actual=address.call(this)
-  const port=servicePorts.get(this)
-  // Fastify and Dynalite construct local HTTP client URLs from address().
-  if(native && port && typeof actual==='string')return {family:'IPv4',address:'127.0.0.1',port}
-  return actual
 }
 function dial(port) {
   return native ? {socketPath:path.join(process.env.ACDE_APP_SOCKETS,port+'.sock')} : {hostname:'127.0.0.1',port}
