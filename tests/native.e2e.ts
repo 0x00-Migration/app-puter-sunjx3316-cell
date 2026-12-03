@@ -16,7 +16,7 @@ async function navigation(action: () => Promise<unknown>) {
 
 test('opens the original desktop and edits a UTF-8 file in the installed native window', async ({
   app,
-  acdev,
+  acde,
   home
 }) => {
   async function evaluateWhenPresent(expression: string) {
@@ -68,7 +68,7 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   const folder = '原生文件'
   const filename = '记录.txt'
   const authTrace = '_native_test_auth_steps'
-  await acdev.addInitScript(`(() => {
+  await acde.addInitScript(`(() => {
     const key = ${JSON.stringify(authTrace)};
     const label = user => user?.username === ${JSON.stringify(username)} ? 'named' : user?.username ? 'other' : 'none';
     const record = event => localStorage.setItem(key, JSON.stringify(
@@ -160,7 +160,7 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
     .toBe(true)
   const fixture = path.join(home, filename)
   await writeFile(fixture, '第一行\n')
-  await acdev.chooseFiles([fixture])
+  await acde.chooseFiles([fixture])
   await app!.locator('.files-tab .upload-btn').click()
   await row(filename).waitFor({ timeout: 20000 })
   await row(filename).dblclick()
