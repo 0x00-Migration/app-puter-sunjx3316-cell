@@ -67,25 +67,6 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   const password = 'Device1!' + crypto.randomUUID()
   const folder = '原生文件'
   const filename = '记录.txt'
-  const authTrace = '_native_test_auth_steps'
-  await acde.addInitScript(`(() => {
-    const key = ${JSON.stringify(authTrace)};
-    const label = user => user?.username === ${JSON.stringify(username)} ? 'named' : user?.username ? 'other' : 'none';
-    const record = event => localStorage.setItem(key, JSON.stringify(
-      [...JSON.parse(localStorage.getItem(key) || '[]'), event].slice(-24)
-    ));
-    const stored = () => label(JSON.parse(localStorage.getItem('user') || 'null'));
-    record({ path: location.pathname, startedWith: stored() });
-    const fetch = window.fetch;
-    window.fetch = async function(input, options) {
-      const url = new URL(typeof input === 'string' ? input : input.url || input.href, location.href);
-      const response = await fetch.call(this, input, options);
-      if (['/session/sync-cookie', '/get-gui-token', '/whoami'].includes(url.pathname)) {
-        record({ route: url.pathname, status: response.status, stored: stored() });
-      }
-      return response;
-    };
-  })()`, { web: 'puter' })
   const row = (name: string) => app!.locator('.row[data-name=' + JSON.stringify(name) + ']').first()
   await openRoute(
     '/dashboard?action=signup',
@@ -98,26 +79,25 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   await app!.screenshot({ path: path.join(evidence, 'native-signup.png') })
   await signup.locator('[name="password"]').fill(password)
   await signup.locator('[name="confirm_password"]').fill(password)
-  await app!.evaluate(`(() => {
-    const key = ${JSON.stringify(authTrace)};
-    const record = event => localStorage.setItem(key, JSON.stringify(
-      [...JSON.parse(localStorage.getItem(key) || '[]'), event].slice(-24)
-    ));
-    const update = window.update_auth_data;
-    window.update_auth_data = async function(token, user) {
-      const named = user?.username === ${JSON.stringify(username)};
-      record({ updateAccount: named ? 'named' : 'other' });
-      try {
-        await update.call(this, token, user);
-        record({ updateFinished: named ? 'named' : 'other',
-          storedNamed: JSON.parse(localStorage.getItem('user') || 'null')?.username === ${JSON.stringify(username)} });
-      } catch (error) {
-        record({ updateFailed: error?.name || 'Error' });
-        throw error;
-      }
-    };
-  })()`)
   await navigation(() => signup.locator('.signup-btn').click())
+  const ready = "location.pathname === '/dashboard' && !new URLSearchParams(location.search).has('action') && Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]'))"
+  await expect.poll(() => evaluateWhenPresent(ready), { timeout: 60000 }).toBe(true)
+  // The pinned test host clears browser storage at a document navigation.
+  // Verify the original form created a real account, then seed its real login
+  // session into the test page using the driver's storage fixture.
+  const credentials = JSON.stringify(JSON.stringify({ username, password }))
+  const token = await app!.evaluate<string | null>(`(async () => {
+    const response = await fetch('/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: ${credentials},
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return typeof data.token === 'string' ? data.token : null;
+  })()`)
+  if (!token) throw new Error('Local account could not sign in with the registered password')
+  await navigation(() => app!.seedLocalStorage({ auth_token_v2: token }))
   try {
     await expect
       .poll(
@@ -137,7 +117,6 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
       hasAccount: Boolean(window.user?.username),
       hasStoredSession: Boolean(localStorage.getItem('auth_token_v2')),
       hasFiles: Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]')),
-      trace: JSON.parse(localStorage.getItem(${JSON.stringify(authTrace)}) || '[]'),
     })`))
     throw error
   }
