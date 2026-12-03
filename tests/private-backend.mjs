@@ -32,6 +32,7 @@ const backend = spawn('bun', ['--preload', './acde-listen.js', 'server.js'], {
   stdio: ['ignore', log.fd, log.fd, 'pipe']
 })
 const exited = once(backend, 'exit')
+let shutdown
 function exchange(port, host, route, { method = 'GET', origin, body } = {}) {
   return new Promise((resolve, reject) => {
     const headers = { host }
@@ -120,10 +121,12 @@ try {
   backend.kill('SIGTERM')
   const force = setTimeout(() => backend.kill('SIGKILL'), 5000)
   try {
-    await exited
+    shutdown = await exited
   } finally {
     clearTimeout(force)
     await log.close()
     await rm(root, { recursive: true, force: true })
   }
 }
+assert.deepEqual(shutdown, [0, null], 'The packaged backend should exit cleanly after SIGTERM')
+console.log('PASS installed backend exits cleanly when the host requests shutdown')
