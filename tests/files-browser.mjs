@@ -277,7 +277,10 @@ async function verifyFilesWindow(page) {
   await open.click()
   await item(name).waitFor()
   const first = await editorFrom(page, name, { x: 10, y: 10 })
-  await item(name).dblclick({ position: { x: 10, y: 10 } })
+  await screenshot(page, 'original-files-window')
+  // Explorer's icon-view item has a transparent margin. Double-click its
+  // visible name, matching what a person selects inside the window.
+  await item(name).locator('.item-name').dblclick()
   const secondWindow = page.locator('.window[data-app="editor"][data-puter-files-view]')
   const second = secondWindow.locator('iframe').contentFrame()
   await second.locator('#content:not(:disabled)').waitFor()
@@ -290,6 +293,7 @@ async function verifyFilesWindow(page) {
   await second.getByRole('button', { name: '保存', exact: true }).click()
   await second.getByText(/文件已在其他窗口修改/).waitFor()
   assert.equal(await second.locator('#content').inputValue(), '仍在第二个窗口的草稿')
+  await screenshot(page, 'same-app-draft-conflict')
   await second.getByRole('button', { name: '返回文件' }).click()
   await second.getByRole('button', { name: '放弃更改并关闭' }).click()
   await secondWindow.waitFor({ state: 'detached' })
