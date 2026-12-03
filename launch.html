@@ -20,11 +20,51 @@
     const english = !(navigator.language || '').toLowerCase().startsWith('zh')
     const statusText = document.getElementById('status')
     const retry = document.getElementById('retry')
+    const loadingHead = document.head
+    const loadingBody = document.body
     if (english) {
       document.documentElement.lang = 'en'
       statusText.textContent = 'Preparing your desktop. The first launch unpacks the application.'
       retry.textContent = 'Retry'
     }
+
+    async function openDashboard(html) {
+      const parsed = new DOMParser().parseFromString(html, 'text/html')
+      const page = document.importNode(parsed.documentElement, true)
+      const scripts = Array.from(page.querySelectorAll('script'), source => {
+        if (source.hasAttribute('src') && new URL(source.getAttribute('src'), location.href).origin !== location.origin) {
+          throw new Error('The local dashboard requested an external script')
+        }
+        const anchor = document.createComment('')
+        source.parentNode.replaceChild(anchor, source)
+        return { source, anchor }
+      })
+      const styles = Array.from(page.querySelectorAll('link[rel=stylesheet]'), link => new Promise(resolve => {
+        link.addEventListener('load', resolve, { once: true })
+        link.addEventListener('error', resolve, { once: true })
+      }))
+      const root = document.documentElement
+      for (const attr of Array.from(root.attributes)) root.removeAttribute(attr.name)
+      for (const attr of Array.from(page.attributes)) root.setAttribute(attr.name, attr.value)
+      root.replaceChild(page.querySelector('head'), document.head)
+      root.replaceChild(page.querySelector('body'), document.body)
+      for (const { source, anchor } of scripts) {
+        const script = document.createElement('script')
+        for (const attr of Array.from(source.attributes)) script.setAttribute(attr.name, attr.value)
+        script.textContent = source.textContent
+        const loaded = script.hasAttribute('src') && new Promise((resolve, reject) => {
+          script.addEventListener('load', resolve, { once: true })
+          script.addEventListener('error', () => reject(new Error('The local dashboard script could not load')), { once: true })
+        })
+        anchor.parentNode.replaceChild(script, anchor)
+        if (loaded) await loaded
+      }
+      window.puterStartedInPlace = true
+      document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }))
+      await Promise.all(styles)
+      window.dispatchEvent(new Event('load'))
+    }
+
     let started = Date.now()
     async function check() {
       try {
@@ -32,12 +72,16 @@
         if (res.ok && res.headers.get('content-type')?.startsWith('text/html')) {
           const html = await res.text()
           if (html.includes('window.puter_gui_enabled = true;')) {
-            // Parsing in this window preserves the backend while Puter's
-            // original scripts, configuration and styles load normally.
-            window.puterStartedInPlace = true
-            document.open()
-            document.write(html)
-            document.close()
+            try {
+              await openDashboard(html)
+            } catch (error) {
+              console.error('Puter could not open the local dashboard', error)
+              if (document.head !== loadingHead) document.documentElement.replaceChild(loadingHead, document.head)
+              if (document.body !== loadingBody) document.documentElement.replaceChild(loadingBody, document.body)
+              statusText.textContent = english ? 'The local dashboard could not open.' : '无法打开本机桌面。'
+              retry.hidden = false
+              retry.onclick = () => location.reload()
+            }
             return
           }
         }
@@ -49,7 +93,8 @@
       }
     }
     retry.onclick = () => { retry.hidden = true; started = Date.now(); check() }
-    check()
+    if (document.readyState === 'complete') check()
+    else window.addEventListener('load', check, { once: true })
   </script>
 </body>
 </html>

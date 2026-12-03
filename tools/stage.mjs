@@ -34,6 +34,11 @@ await replace(signup,'!isTemp || gate.requiresEmailConfirmation','(!isTemp && !'
 await replace('dist/src/backend/services/homepage/PuterHomepageService.js',
   "<script type=\"module\" src=\"${url}\"></script>",
   "<script ${url === '/_desktop/offline-account.js' || url === '/_desktop/native-editor.js' ? 'defer' : 'type=\"module\"'} src=\"${url}\"></script>")
+// The original inline bootstrap only registers a load listener. Run it as
+// a classic script so the launcher can deliver load after the local scripts.
+await replace('dist/src/backend/services/homepage/PuterHomepageService.js',
+  "<script type=\"module\">\n    window.addEventListener('load', function() {",
+  "<script>\n    window.addEventListener('load', function() {")
 // Puter.js recognises 501 for this optional route and uses the original,
 // authenticated /batch uploader. The local object emulator stays behind Puter.
 await replace('dist/src/backend/controllers/fs/FSController.js',

@@ -43,7 +43,11 @@ const gateway=createServer(async (req,res)=>{
     return httpRelay.relay(req,res,target)
   }
   if(canShowLauncher){
-    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'})
+    res.writeHead(200,{
+      'content-type':'text/html; charset=utf-8',
+      'cache-control':'no-store',
+      'x-frame-options':'SAMEORIGIN'
+    })
     return res.end(method==='HEAD' ? undefined : launch)
   }
   res.writeHead(503,{'cache-control':'no-store','retry-after':'1'})

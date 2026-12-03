@@ -30,11 +30,14 @@ test('cold startup retries locally and parses the GUI without a second navigatio
       startup.push(url.search)
       if (startup.length === 1) return res.writeHead(503).end('Puter is starting')
       res.writeHead(200, { 'content-type': 'text/html' })
-      return res.end(`<!doctype html><html><head><title>Original dashboard</title></head><body>
+      return res.end(`<!doctype html><html><head><title>Original dashboard</title>
+        <link rel="stylesheet" href="/gui.css">
+        <script>window.originalHead = true</script>
+        </head><body>
         <p id="result">Waiting for original scripts</p>
         <script>window.puter_gui_enabled = true;</script>
         <script src="/gui.js"></script>
-        <script type="module">
+        <script>
           window.addEventListener('load', () => {
             document.querySelector('#result').textContent = startOriginalGui()
           })
@@ -45,8 +48,14 @@ test('cold startup retries locally and parses the GUI without a second navigatio
     if (url.pathname === '/gui.js') {
       res.writeHead(200, { 'content-type': 'text/javascript' })
       return res.end(`function startOriginalGui() {
-        return initialWindow && window.localAdapter ? 'Original dashboard booted in place' : 'Bad startup'
+        const styled = getComputedStyle(document.querySelector('#result')).color === 'rgb(1, 2, 3)'
+        return initialWindow && window.originalHead && window.localAdapter && styled
+          ? 'Original dashboard booted in place' : 'Bad startup'
       }`)
+    }
+    if (url.pathname === '/gui.css') {
+      res.writeHead(200, { 'content-type': 'text/css' })
+      return res.end('#result{color:rgb(1,2,3)}')
     }
     if (url.pathname === '/adapter.js') {
       res.writeHead(200, { 'content-type': 'text/javascript' })
