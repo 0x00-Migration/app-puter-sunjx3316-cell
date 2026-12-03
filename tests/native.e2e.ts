@@ -1,12 +1,104 @@
 import { test, expect } from 'acdev/test'
+import { writeFile } from 'node:fs/promises'
+import path from 'node:path'
 
-test('starts the packaged Puter server and renders its real GUI', async ({ app }) => {
-  await expect.poll(async () => {
-    return app!.evaluate(`fetch('/version').then(async response => {
+test('opens the original desktop and edits a UTF-8 file in the installed native window', async ({
+  app,
+  acdev,
+  home
+}) => {
+  await expect
+    .poll(
+      async () => {
+        return app!.evaluate(`fetch('/version').then(async response => {
       const value = await response.text()
       return response.ok && value.includes('26.07')
     }).catch(() => false)`)
-  }, {timeout: 180000}).toBe(true)
-  await app!.evaluate('location.reload(); true')
-  await expect.poll(() => app!.evaluate('Boolean(window.puter && document.body && document.body.innerText.trim())'), {timeout: 60000}).toBe(true)
+      },
+      { timeout: 180000 }
+    )
+    .toBe(true)
+  await expect
+    .poll(
+      () => app!.evaluate('Boolean(window.puter && document.body && document.body.innerText.trim())'),
+      { timeout: 60000 }
+    )
+    .toBe(true)
+  console.log('Native window opened the original Puter GUI without a manual refresh')
+
+  const username = 'native' + Date.now().toString(36)
+  const password = 'Device1!' + crypto.randomUUID()
+  const folder = '原生文件'
+  const filename = '记录.txt'
+  const row = (name: string) => app!.locator('.row[data-name=' + JSON.stringify(name) + ']').first()
+  await app!.evaluate("location.assign('/?action=signup'); true")
+  const signup = app!.locator('form.signup-form')
+  await signup.locator('[data-puter-offline-account]').waitFor({timeout:45000})
+  await signup.locator('[data-puter-offline-account]').click()
+  await signup.locator('[name="username"]').fill(username)
+  await signup.locator('[name="password"]').fill(password)
+  await signup.locator('[name="confirm_password"]').fill(password)
+  await signup.locator('.signup-btn').click()
+  const login = JSON.stringify({ username, password })
+  await expect
+    .poll(
+      async () => {
+        try {
+          return await app!.evaluate(
+            `(async()=>{const res=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(${login})});const data=await res.json();if(!data.token)return false;localStorage.setItem('auth_token_v2',data.token);return true})()`
+          )
+        } catch {
+          return false
+        }
+      },
+      { timeout: 45000 }
+    )
+    .toBe(true)
+  await app!.evaluate("location.assign('/'); true")
+  await app!.locator('.dashboard-sidebar-item[data-section="files"]').first().click({ timeout: 45000 })
+  console.log('Native window registered a local account and opened original Files')
+  await app!.locator('.new-folder-btn').first().click()
+  const input = app!.locator('.row .item-name-editor').first()
+  await input.fill(folder)
+  await input.press('Enter')
+  await row(folder).dblclick()
+  await expect
+    .poll(
+      () =>
+        app!.evaluate(
+          `document.querySelector('.dirname[aria-current="page"]')?.textContent.includes(${JSON.stringify(folder)})`
+        ),
+      { timeout: 15000 }
+    )
+    .toBe(true)
+  const fixture = path.join(home, filename)
+  await writeFile(fixture, '第一行\n')
+  await acdev.chooseFiles([fixture])
+  await app!.locator('.files-tab .upload-btn').click()
+  await row(filename).waitFor({ timeout: 20000 })
+  await row(filename).dblclick()
+  const documentOfEditor = "document.querySelector('iframe[data-app=editor]')?.contentDocument"
+  await expect
+    .poll(
+      () => app!.evaluate(`Boolean(${documentOfEditor}?.querySelector('#content:not(:disabled)'))`),
+      { timeout: 20000 }
+    )
+    .toBe(true)
+  await app!.evaluate(
+    `(()=>{const d=${documentOfEditor},t=d.querySelector('#content');t.value='原生保存成功';t.dispatchEvent(new Event('input',{bubbles:true}));d.querySelector('#save').click();return true})()`
+  )
+  await expect
+    .poll(() => app!.evaluate(`${documentOfEditor}?.querySelector('#status')?.textContent`), {
+      timeout: 15000
+    })
+    .toBe('已保存')
+  const filePath = '/' + username + '/' + folder + '/' + filename
+  await expect
+    .poll(
+      () =>
+        app!.evaluate(`(async()=>await (await puter.fs.read(${JSON.stringify(filePath)})).text())()`),
+      { timeout: 15000 }
+    )
+    .toBe('原生保存成功')
+  console.log('Native Files uploaded, opened and saved Chinese text through the actual installed editor')
 })

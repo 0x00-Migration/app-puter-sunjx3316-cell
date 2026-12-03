@@ -6,6 +6,7 @@ import http from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { exercisePrivateWindows } from './private-browser.mjs'
 
 // Use the CLI's documented direct backend entry, its actual preload and Unix
 // sockets. This isolates package/bootstrap failures from renderer failures.
@@ -84,6 +85,7 @@ try {
   console.log(
     'PASS installed package starts its real GUI and API on separate private Dopame socket routes'
   )
+  await exercisePrivateWindows(sockets)
 } finally {
   backend.kill('SIGTERM')
   const force = setTimeout(() => backend.kill('SIGKILL'), 5000)

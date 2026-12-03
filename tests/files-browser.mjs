@@ -7,8 +7,18 @@ import path from 'node:path'
 const upstream = process.env.PUTER_UPSTREAM_DIR || path.resolve('upstream/puter')
 const { chromium } = createRequire(path.join(upstream, 'package.json'))('playwright')
 const site = process.env.PUTER_TEST_URL || 'http://puter.localhost:4195'
+const privateProxy = process.env.PUTER_TEST_PROXY ? new URL(process.env.PUTER_TEST_PROXY) : null
+if (
+  privateProxy &&
+  (privateProxy.protocol !== 'http:' ||
+    privateProxy.hostname !== '127.0.0.1' ||
+    privateProxy.username ||
+    privateProxy.password)
+)
+  throw new Error('The private browser fixture must use a loopback HTTP endpoint')
 const browser = await chromium.launch({
   ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
+  ...(privateProxy ? { proxy: { server: privateProxy.origin, bypass: '<-loopback>' } } : {}),
   headless: true
 })
 const restart = process.argv.includes('--check-restart')
@@ -83,6 +93,18 @@ async function desktop(p, token) {
   console.log('Opened original Files dashboard')
 }
 const fileRow = (p, name) => p.locator('.row[data-name=' + JSON.stringify(name) + ']').first()
+async function enterFolder(page) {
+  await fileRow(page, folder).dblclick()
+  await page
+    .locator('.path-breadcrumbs .dirname[aria-current="page"]')
+    .filter({ hasText: folder })
+    .waitFor()
+}
+async function uploadText(page, name, text) {
+  const picker = page.waitForEvent('filechooser')
+  await page.locator('.files-tab .upload-btn').click()
+  await (await picker).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
+}
 async function editorFrom(files) {
   const pages = files.context()
   const item = fileRow(files, filename)
@@ -118,7 +140,7 @@ try {
   if (restart) {
     const p = await tab()
     await desktop(p, await account(p, '/login', { username, password }))
-    await fileRow(p, folder).dblclick()
+    await enterFolder(p)
     await fileRow(p, '重启留存.txt').waitFor()
     assert.equal(await fileRow(p, '已更名.txt').count(), 0)
     const text = await p.evaluate(
@@ -154,14 +176,12 @@ try {
     await a.locator('.new-folder-btn').first().click()
     await a.locator('.row .item-name-editor:visible').first().fill(folder)
     await a.keyboard.press('Enter')
-    await fileRow(a, folder).dblclick()
-    await a
-      .locator('#upload-file-dialog')
-      .setInputFiles({ name: filename, mimeType: 'text/plain', buffer: Buffer.from(original) })
+    await enterFolder(a)
+    await uploadText(a, filename, original)
     await fileRow(a, filename).waitFor()
     const b = await tab()
     await desktop(b, await account(b, '/login', { username, password }))
-    await fileRow(b, folder).dblclick()
+    await enterFolder(b)
     await fileRow(b, filename).waitFor()
     console.log('PASS File Manager folder and UTF-8 upload in two sessions')
     const editorA = await editorFrom(a)
@@ -179,7 +199,7 @@ try {
     console.log('PASS Files opens real editor, save succeeds, stale save retains draft')
     const reader = await tab()
     await desktop(reader, await account(reader, '/login', { username, password }))
-    await fileRow(reader, folder).dblclick()
+    await enterFolder(reader)
     const reopened = await editorFrom(reader)
     assert.equal(await reopened.locator('#content').inputValue(), changed)
     const data = await reader.evaluate(
@@ -219,9 +239,7 @@ try {
     await fileRow(b, '已更名.txt').waitFor({ state: 'hidden', timeout: 12000 })
     console.log('PASS live rename and trash in second isolated Files session')
     if (process.env.PUTER_TEST_IDENTITY) {
-      await a
-        .locator('#upload-file-dialog')
-        .setInputFiles({ name: '重启留存.txt', mimeType: 'text/plain', buffer: Buffer.from(changed) })
+      await uploadText(a, '重启留存.txt', changed)
       await fileRow(b, '重启留存.txt').waitFor()
       await writeFile(process.env.PUTER_TEST_IDENTITY, JSON.stringify(credentials), { mode: 0o600 })
     }
