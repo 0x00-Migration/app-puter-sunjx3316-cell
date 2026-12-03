@@ -260,8 +260,16 @@ try {
     )
     await signup.locator('.signup-btn').click()
     assert.ok((await registered).ok(), 'Original signup form rejected the device-local account')
-    // Registration redirects the original dashboard. Exercise password login
-    // in a new independent session after that account has been committed.
+    const namedDashboard = (name) => window.user?.username === name &&
+      !new URLSearchParams(location.search).has('action') &&
+      Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]'))
+    await a.waitForFunction(namedDashboard, username, { timeout: 45000 })
+    await a.context().clearCookies()
+    await a.reload({ waitUntil: 'domcontentloaded' })
+    await a.waitForFunction(namedDashboard, username, { timeout: 45000 })
+    console.log('PASS original signup opens the new account and restores it after a cookie-free reload')
+
+    // Exercise password login in a new independent session after signup.
     await a.context().close()
     a = await tab()
     const tok = await account(a, '/login', { username, password })
