@@ -16,6 +16,9 @@ const mainPort=4195, apiPort=4196, upstreamPort=4197, storagePort=4198, database
 const guiPort = native && process.env.PUTER_DESKTOP_BOOTSTRAP === '1' ? 4200 : mainPort
 const domain = native ? 'acde.local' : 'puter.localhost'
 const guiOrigin = native ? 'http://acde.local' : 'http://puter.localhost:' + mainPort
+// The native host reports this exact origin on its private socket.
+const nativeGuiOrigin = 'http://localhost'
+const guiOrigins = new Set(native ? [guiOrigin, nativeGuiOrigin] : [guiOrigin])
 const apiOrigin = native ? 'http://localhost:' + apiPort : 'http://api.puter.localhost:' + mainPort
 const apiHost = 'api.' + domain
 const internalPorts = new Set([upstreamPort,storagePort,databasePort])
@@ -66,7 +69,7 @@ async function start(){
     domain,origin:guiOrigin,api_base_url:apiOrigin,pub_port:mainPort,
     // Dopame delivers its own GUI origin as http://localhost on the private
     // socket. Keep the upstream origin gate with this exact native alias.
-    ...(native ? {allow_gui_origins:[...(cfg.allow_gui_origins ?? []),'http://localhost']} : {}),
+    ...(native ? {allow_gui_origins:[...(cfg.allow_gui_origins ?? []),nativeGuiOrigin]} : {}),
     port:native ? upstreamPort : {port:upstreamPort,host:'127.0.0.1'},
     no_browser_launch:true,no_devwatch:true,gui_puterjs_bundle:'/puter.js/v2',
     jwt_secret_v2:persistentSecret('session.key'),url_signature_secret:persistentSecret('file-signing.key'),
@@ -83,7 +86,7 @@ async function start(){
     db.prepare(`INSERT INTO apps(uid,name,title,description,index_url,approved_for_listing,approved_for_opening_items)
     VALUES(?,?,?,?,?,1,1) ON CONFLICT(name) DO NOTHING`).run('app-8c66595a-4a62-4d0c-9e1a-90a0cc4ad8ad','editor','Text Editor','Local UTF-8 text editor','https://builtins.namespaces.puter.com/editor')
   }finally{db.close()}
-  const text=createTextHandler({guiOrigin,apiOrigin,apiHost,dial:()=>dial(upstreamPort)})
+  const text=createTextHandler({guiOrigins,apiOrigin,apiHost,dial:()=>dial(upstreamPort)})
   function startGateway(port,api){
     const target=req=>api || (!native && req.headers.host?.split(':')[0]===apiHost) ? apiHost : new URL(guiOrigin).host
     const server=http.createServer((req,res)=>{

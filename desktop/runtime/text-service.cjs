@@ -43,10 +43,10 @@ function upstream(options, method, target, headers, payload) {
   })
 }
 
-exports.handler = function createTextHandler({ apiOrigin, guiOrigin, dial, apiHost }) {
+exports.handler = function createTextHandler({ apiOrigin, guiOrigins, dial, apiHost }) {
   return async (req, res) => {
     try {
-      if (req.method !== 'POST' || req.headers.origin !== guiOrigin ||
+      if (req.method !== 'POST' || !guiOrigins.has(req.headers.origin) ||
           !String(req.headers['content-type']).startsWith('application/json')) {
         throw problem(403, '请从当前 Puter 窗口打开文件。')
       }

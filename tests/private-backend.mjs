@@ -90,6 +90,15 @@ try {
   assert.equal(await loginFrom('https://example.invalid'), 403, 'Foreign origin must still be rejected')
   assert.equal(await loginFrom('null'), 403, 'Opaque origin must still be rejected')
   console.log('PASS native origin reaches authentication while foreign and opaque origins are rejected')
+  async function openTextFrom(origin) {
+    return exchange(4195, 'localhost', '/_desktop/text/open', { method: 'POST', origin, body: '{}' })
+  }
+  const canonicalText = await openTextFrom('http://acde.local')
+  assert.equal(canonicalText.status, 400, 'The canonical editor origin reaches signed file validation')
+  assert.deepEqual(await openTextFrom('http://localhost'), canonicalText)
+  assert.equal((await openTextFrom('https://example.invalid')).status, 403)
+  assert.equal((await openTextFrom('null')).status, 403)
+  console.log('PASS native editor origin reaches signed file validation while other origins are rejected')
   await exercisePrivateWindows(sockets)
 } catch (error) {
   const lines = (await readFile(logPath, 'utf8')).split(/\r?\n/)
