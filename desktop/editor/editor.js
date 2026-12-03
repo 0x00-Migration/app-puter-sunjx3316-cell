@@ -10,8 +10,9 @@ const writeUrl = params.get('puter.item.write_url')
 const name = params.get('puter.item.name') || '文本编辑器'
 let version = null
 let original = ''
-let newline = '\n'
-let bom = false
+let savedSource = ''
+let formatted
+let selection
 let busy = false
 
 title.textContent = name
@@ -34,9 +35,10 @@ async function load() {
     if (!readUrl) throw new Error('请从 Files 双击文本文件。')
     const file = await api('open')
     version = file.version
-    newline = file.content.includes('\r\n') ? '\r\n' : '\n'
-    bom = file.content.startsWith('\uFEFF')
-    content.value = bom ? file.content.slice(1) : file.content
+    savedSource = file.content
+    formatted = new EditorText(savedSource)
+    selection = undefined
+    content.value = formatted.text
     original = content.value
     content.disabled = false
     content.readOnly = !writeUrl
@@ -51,17 +53,29 @@ async function store() {
   busy = true
   update()
   const draft = content.value
+  formatted.update(draft)
+  const source = formatted.serialize()
   try {
-    const result = await api('save', { version, content: (bom ? '\uFEFF' : '') + draft.replace(/\n/g, newline), name })
+    const result = await api('save', { version, content: source, name })
     version = result.version
     original = draft
+    savedSource = source
     status.textContent = content.value === draft ? '已保存' : '有未保存的更改'
   } catch (error) {
     status.textContent = error.message
     if (error.status === 409) reload.hidden = false
   } finally { busy = false; update() }
 }
-content.addEventListener('input', () => { if (reload.hidden) status.textContent = '有未保存的更改'; update() })
+content.addEventListener('beforeinput', () => {
+  selection = { start: content.selectionStart, end: content.selectionEnd }
+})
+content.addEventListener('input', () => {
+  if (content.value === original) formatted = new EditorText(savedSource)
+  else formatted.update(content.value, selection)
+  selection = undefined
+  if (reload.hidden) status.textContent = content.value === original ? '已载入 · UTF-8' : '有未保存的更改'
+  update()
+})
 save.addEventListener('click', store)
 close.addEventListener('click', () => {
   if (busy) return
