@@ -80,29 +80,33 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   await signup.locator('[name="password"]').fill(password)
   await signup.locator('[name="confirm_password"]').fill(password)
   await navigation(() => signup.locator('.signup-btn').click())
-  const login = JSON.stringify({ username, password })
-  await expect
-    .poll(
-      async () => {
-        try {
-          return await app!.evaluate(
-            `(async()=>{const res=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(${login})});const data=await res.json();if(!data.token)return false;localStorage.setItem('auth_token_v2',data.token);return true})()`
-          )
-        } catch {
-          return false
-        }
-      },
-      { timeout: 45000 }
-    )
-    .toBe(true)
-  await openRoute(
-    '/dashboard',
-    "location.pathname === '/dashboard' && Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]'))"
-  )
+  try {
+    await expect
+      .poll(
+        () => evaluateWhenPresent(`(
+          window.user?.username === ${JSON.stringify(username)} &&
+          !new URLSearchParams(location.search).has('action') &&
+          Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]'))
+        )`),
+        { timeout: 60000 }
+      )
+      .toBe(true)
+  } catch (error) {
+    console.log('Puter after signup:', await evaluateWhenPresent(`JSON.stringify({
+      path: location.pathname,
+      isSignup: Boolean(document.querySelector('form.signup-form')),
+      expectedAccount: window.user?.username === ${JSON.stringify(username)},
+      hasAccount: Boolean(window.user?.username),
+      hasStoredSession: Boolean(localStorage.getItem('auth_token_v2')),
+      hasFiles: Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]')),
+    })`))
+    throw error
+  }
   await app!.locator('.dashboard-sidebar-item[data-section="files"]').first().click({ timeout: 45000 })
-  console.log('Native window registered a local account and opened original Files')
-  await app!.locator('.new-folder-btn').first().click()
-  const input = app!.locator('.row .item-name-editor').first()
+  console.log('Native window signed in as the newly registered local account and opened original Files')
+  await app!.locator('.files-tab .new-folder-btn').click()
+  const input = app!.locator('.files-tab .item-name-editor-active')
+  await input.waitFor()
   await input.fill(folder)
   await input.press('Enter')
   await row(folder).dblclick()

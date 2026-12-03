@@ -84,7 +84,9 @@ try {
   async function loginFrom(origin) {
     return (await exchange(4195, 'localhost', '/login', { method: 'POST', origin, body })).status
   }
-  assert.equal(await loginFrom('http://localhost'), 401, 'Native GUI reached the normal login handler')
+  const canonicalStatus = await loginFrom('http://acde.local')
+  assert.equal(canonicalStatus, 404, 'The normal login handler reports the account is missing')
+  assert.equal(await loginFrom('http://localhost'), canonicalStatus, 'Native GUI reached the same login handler')
   assert.equal(await loginFrom('https://example.invalid'), 403, 'Foreign origin must still be rejected')
   assert.equal(await loginFrom('null'), 403, 'Opaque origin must still be rejected')
   console.log('PASS native origin reaches authentication while foreign and opaque origins are rejected')
