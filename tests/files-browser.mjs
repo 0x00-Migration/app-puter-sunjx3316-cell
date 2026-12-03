@@ -292,7 +292,28 @@ async function verifyFilesWindow(page) {
   await first.locator('#content').fill('第一个窗口已保存')
   await first.getByRole('button', { name: '保存', exact: true }).press('Enter')
   await first.getByRole('status').filter({ hasText: /^已保存$/ }).waitFor()
-  await first.getByRole('button', { name: '返回文件' }).press('Enter')
+  await page.waitForURL('**/app/editor')
+  const historyProbe = await page.evaluateHandle(() => {
+    let traversals = 0
+    const original = history.back
+    history.back = function () {
+      traversals++
+      return original.call(this)
+    }
+    return () => {
+      history.back = original
+      return traversals
+    }
+  })
+  try {
+    await first.getByRole('button', { name: '返回文件' }).press('Enter')
+    await firstWindow.waitFor({ state: 'detached' })
+  } finally {
+    const traversals = await historyProbe.evaluate(restore => restore())
+    await historyProbe.dispose()
+    assert.equal(traversals, 0, 'Closing the first editor leaves the remaining editor’s shared dashboard entry')
+  }
+  await secondWindow.waitFor()
   await secondWindow.locator('.window-head-draggable').click({ position: { x: 15, y: 10 } })
   await second.getByRole('button', { name: '保存', exact: true }).press('Enter')
   await second.getByText(/文件已在其他窗口修改/).waitFor()

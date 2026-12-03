@@ -101,9 +101,34 @@ function trashShortcutIcon(source) {
   return replace(source, '$(`.item[data-path="${html_encode(window.trash_path)}" i] .item-icon-icon`)',
     "atPath('.item[data-path]', window.trash_path).find('.item-icon-icon')")
 }
+function editorHistory(source) {
+  const close = '                if ( ! is_unseen_background_window(this) ) {\n                    pop_dashboard_app_url('
+  source = replace(source, close,
+    '                if ( ! is_unseen_background_window(this) && ! hasVisibleCompanionEditor(this) ) {\n                    pop_dashboard_app_url(')
+  const minimizeDocs = '/**\n * Minimize a window AND do the dashboard URL bookkeeping'
+  const companion = [
+    '// The two Files editors share one dashboard history entry. Keep it while either editor is visible.',
+    'function hasVisibleCompanionEditor (exiting) {',
+    "    if ( exiting.getAttribute('data-app') !== 'editor' ) return false;",
+    "    return dashboard_app_windows('editor').toArray().some(editor => {",
+    "        const minimized = editor.getAttribute('data-is_minimized');",
+    '        return editor !== exiting &&',
+    "            (editor.hasAttribute('data-puter-files-view') || exiting.hasAttribute('data-puter-files-view')) &&",
+    "            window.window_stack.includes(Number(editor.getAttribute('data-id'))) &&",
+    "            minimized !== '1' && minimized !== 'true' && ! is_window_hidden(editor);",
+    '    });',
+    '}',
+    '',
+    minimizeDocs,
+  ].join('\n')
+  source = replace(source, minimizeDocs, companion)
+  const minimize = "    pop_dashboard_app_url($(el_window).attr('data-app'));"
+  return replace(source, minimize, "    if ( ! hasVisibleCompanionEditor(el_window) )\n" + '    ' + minimize)
+}
 
 const inputs = [
   [path.join(gui, 'UI/Dashboard/UIDashboard.js'), dashboard],
+  [path.join(gui, 'UI/UIWindow.js'), editorHistory],
   [path.join(gui, 'helpers/openItem.js'), openItem],
   [path.join(gui, 'helpers/applyItemAddedToContainers.js'), itemAdded],
   [path.join(gui, 'helpers/refreshItemContainer.js'), refreshItems],
