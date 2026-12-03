@@ -42,8 +42,16 @@ jobs:
           path: ${{ runner.temp }}/puter-linux-x86_64.tar
           compression-level: 0
           retention-days: 14
+      - name: Two clean package cycles with offline browser traffic and process restarts
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          payload=$(find .acde -name puter-runtime.tgz -type f)
+          test -f "$payload"
+          node tests/package-cycles.mjs "$payload"
       - name: Verify startup inside the competition runtime
+        if: always()
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq mesa-vulkan-drivers
+          sudo apt-get install -y -qq mesa-vulkan-drivers libgstreamer-plugins-base1.0-0 libgstreamer1.0-0
           acdev test tests/native.e2e.ts --timeout 270000

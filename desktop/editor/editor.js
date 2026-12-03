@@ -4,6 +4,7 @@ const content = document.querySelector('#content')
 const status = document.querySelector('#status')
 const save = document.querySelector('#save')
 const reload = document.querySelector('#reload')
+const close = document.querySelector('#close')
 const readUrl = params.get('puter.item.read_url')
 const writeUrl = params.get('puter.item.write_url')
 const name = params.get('puter.item.name') || '文本编辑器'
@@ -62,6 +63,20 @@ async function store() {
 }
 content.addEventListener('input', () => { if (reload.hidden) status.textContent = '有未保存的更改'; update() })
 save.addEventListener('click', store)
+close.addEventListener('click', () => {
+  if (busy) return
+  if (content.value !== original && close.textContent !== '放弃更改并关闭') {
+    close.textContent = '放弃更改并关闭'
+    return
+  }
+  // Puter's public exit message identifies the requesting app instance.
+  const appInstanceID = params.get('puter.app_instance_id')
+  if (appInstanceID && parent !== window) {
+    parent.postMessage({msg:'exit', appInstanceID, statusCode:0}, location.origin)
+  } else if (window.opener) {
+    window.close()
+  }
+})
 reload.addEventListener('click', () => {
   if (reload.textContent !== '放弃草稿并载入') {
     reload.textContent = '放弃草稿并载入'

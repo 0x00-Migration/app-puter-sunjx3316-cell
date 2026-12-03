@@ -1,7 +1,28 @@
 # Puter for Dopame OS
 
-This repository builds the Puter GUI, filesystem, account services, SQLite database and local S3-compatible storage from [HeyPuter/puter](https://github.com/HeyPuter/puter/tree/47a7ccf10d7537eb0d79c0a21af04a7831d03ddb). The upstream submodule and bundled upstream software use AGPL-3.0. The desktop adaptation and local editor are also distributed under AGPL-3.0. The migration uses OpenAI Codex.
+本项目将 [HeyPuter/puter 的 26.07 版本](https://github.com/HeyPuter/puter/tree/47a7ccf10d7537eb0d79c0a21af04a7831d03ddb) 移植到 Dopame Linux x86-64。子模块固定到 `47a7ccf10d7537eb0d79c0a21af04a7831d03ddb`。安装包包含原版桌面、Files、账户服务、SQLite、本地对象存储、Puter.js、Node.js 24 及运行依赖。原版、桌面适配代码和本地编辑器均按 AGPL-3.0 发布。迁移使用了 OpenAI Codex。
 
-The desktop edition adds a local UTF-8 text editor to the original Files open-with registry. It uses Puter's file-scoped read and write signatures and checks the last loaded content version before saving. Its default database stores accounts and files in the app's private data directory. The Linux packaging target is x86-64 and includes Node.js 24, the upstream runtime dependencies and the local editor assets.
+## 使用
 
-Build commands and pinned installer digests are in the Check and build workflow. The standalone development launcher is `node .puter-stage/preview/desktop/runtime/main.cjs` after building the upstream checkout and running `node tools/stage.mjs --preview`. The test instance is available at `http://puter.localhost:4195`.
+1. 在注册页输入用户名、密码，邮箱填同一用户名加 `@puter.test`。例如用户名 `lin` 配 `lin@puter.test`。这是本机保留地址，使用密码即可登录，账号记录仍标记邮箱未经验证。其他邮箱和既有邮件占位账户沿用上游的确认流程。
+2. 在 Files 新建目录，然后上传文件。双击文本文件会打开包内编辑器。点击“保存”或按 Ctrl+S，点击“返回文件”回到原窗口。文件和账户保存在应用私有数据目录。
+3. 用同一账号打开第二个 Files 窗口，可以观察改名和移入回收站。两个编辑器都修改同一版本时，先成功保存的内容会保留。后保存的窗口显示冲突并保留当前草稿，可以复制草稿或明确选择重新载入。
+
+SQLite 版上游未预置可用的文本打开器。此移植把新编写的离线编辑器登记为真实 Files 文件处理器，取代指向在线 Notepad 的用途。它通过 Puter 签发的单文件读写链接访问文件，支持最大 1 MiB 的有效 UTF-8 文本，保留 UTF-8 BOM 以及统一的 LF 或 CRLF 换行。对混合换行文件，编辑保存会采用 CRLF。云 AI、在线应用商店和外部邮箱服务不在离线验收内。
+
+## 构建与验证
+
+使用 Linux x86-64、Node.js 24.19.0、Bun 1.4.5 和官方 acdev 0.1.3。版本化工具、Linux 运行时与开发工具的原版 SHA-256 记录于 `tools/install-acdev-0.1.3.sh`。完整的依赖安装、打包和验收命令保存在 `.github/workflows/check.yml`。
+
+```sh
+git submodule update --init --depth 1
+bun install --frozen-lockfile
+(cd upstream/puter && npm ci && npm run build && npm run build:workerLib)
+node tools/stage.mjs
+acdev check --platform linux
+acdev build
+```
+
+构建目录为 `.acde`。CI 另将其归档为 `puter-linux-x86_64.tar`。独立预览可执行 `node tools/stage.mjs --preview`，然后运行 `node .puter-stage/preview/desktop/runtime/main.cjs`，打开 `http://puter.localhost:4195`。支持通过 `PUTER_DESKTOP_DATA` 指定独立的测试数据目录。
+
+`tests/files-browser.mjs` 在 Chromium 中使用真实注册、密码登录和原版 Files，拒绝非本机浏览器请求。`tests/package-cycles.mjs` 从构建产物中解压应用，使用两个全新的数据目录分别执行验收，每轮停机后重新启动进程并核验持久化。`tests/native.e2e.ts` 通过 acdev 启动真正的 Dopame 窗口并检查服务和页面。各测试的实际通过情况以对应提交的 Actions 日志为准。

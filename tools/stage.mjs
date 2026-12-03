@@ -24,9 +24,11 @@ async function replace(name,from,to){
   if(source.split(from).length!==2)throw new Error('Expected exactly one upstream patch location in '+name)
   await writeFile(file,source.replace(from,()=>to))
 }
-// A local account's password protects its private workspace. The local edition
-// never represents the email as verified, and does not require a delivery service.
-await replace('dist/src/backend/services/user/SignupService.js','requires_email_confirmation: 1,','requires_email_confirmation: 0,')
+// The install owns this reserved local realm. Only an account's own username
+// qualifies. Configured upstream email gates still apply to external addresses.
+const signup='dist/src/backend/services/user/SignupService.js'
+const localAlias="(String(body.email).toLowerCase() === String(body.username).toLowerCase() + '@puter.test')"
+await replace(signup,'!isTemp || gate.requiresEmailConfirmation','(!isTemp && !'+localAlias+') || gate.requiresEmailConfirmation')
 await replace('dist/src/backend/clients/dynamodb/DDBClient.js',"dynaliteInstance.listen(0, '127.0.0.1')","dynaliteInstance.listen(4199, '127.0.0.1')")
 if(!preview){
   if(process.platform!=='linux'||process.arch!=='x64'||process.versions.node.split('.')[0]!=='24')throw new Error('Build the Linux x64 artifact with Node.js 24')
