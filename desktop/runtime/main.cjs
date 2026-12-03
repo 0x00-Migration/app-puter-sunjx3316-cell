@@ -69,7 +69,12 @@ async function start(){
     domain,origin:guiOrigin,api_base_url:apiOrigin,pub_port:mainPort,
     // Dopame delivers its own GUI origin as http://localhost on the private
     // socket. Keep the upstream origin gate with this exact native alias.
-    ...(native ? {allow_gui_origins:[...(cfg.allow_gui_origins ?? []),nativeGuiOrigin]} : {}),
+    ...(native ? {
+      allow_gui_origins:[...(cfg.allow_gui_origins ?? []),nativeGuiOrigin],
+      // Account actions use the upstream optional-signal fallback in Dopame,
+      // whose embedded document cannot run Thumbmark's iframe font probe.
+      gui_params:{...cfg.gui_params,thumbmarkEnabled:false},
+    } : {}),
     port:native ? upstreamPort : {port:upstreamPort,host:'127.0.0.1'},
     no_browser_launch:true,no_devwatch:true,gui_puterjs_bundle:'/puter.js/v2',
     jwt_secret_v2:persistentSecret('session.key'),url_signature_secret:persistentSecret('file-signing.key'),

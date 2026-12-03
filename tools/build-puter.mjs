@@ -88,12 +88,30 @@ function refreshItems(source) {
   return replace(replace(source, create, guard + create), '                            icon: await item_icon(fsentry),',
     '                            icon,')
 }
+function trashIcons(source) {
+  source = replace(source,
+    '$(`.item[data-path="${html_encode(window.trash_path)}" i], .item[data-shortcut_to_path="${html_encode(window.trash_path)}" i]`)',
+    "atPath('.item[data-path]', window.trash_path).add(atPath('.item[data-shortcut_to_path]', window.trash_path, 'data-shortcut_to_path'))")
+  return replace(source, '$(`.window[data-path="${html_encode(window.trash_path)}" i]`)',
+    "atPath('.window[data-path]', window.trash_path)")
+}
+function trashShortcutIcon(source) {
+  const importLine = "import { getWeblinkIcon } from './weblink.js';"
+  source = replace(source, importLine, importLine + "\nimport { atPath } from './pathElements.js';")
+  return replace(source, '$(`.item[data-path="${html_encode(window.trash_path)}" i] .item-icon-icon`)',
+    "atPath('.item[data-path]', window.trash_path).find('.item-icon-icon')")
+}
 
 const inputs = [
   [path.join(gui, 'UI/Dashboard/UIDashboard.js'), dashboard],
   [path.join(gui, 'helpers/openItem.js'), openItem],
   [path.join(gui, 'helpers/applyItemAddedToContainers.js'), itemAdded],
   [path.join(gui, 'helpers/refreshItemContainer.js'), refreshItems],
+  [path.join(gui, 'helpers.js'), trashIcons],
+  [path.join(gui, 'helpers/itemIcon.js'), trashShortcutIcon],
+  [path.join(gui, 'UI/UIDesktop.js'), source => replace(source,
+    '$(`.window[data-path="${html_encode(window.trash_path)}" i]`)',
+    "atPath('.window[data-path]', window.trash_path)")],
 ]
 const sources = await Promise.all(inputs.map(async ([file, transform]) => {
   const original = await readFile(file, 'utf8')

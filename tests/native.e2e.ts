@@ -61,6 +61,10 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
     throw error
   }
   console.log('Native window opened the original Puter GUI without navigating away from the startup document')
+  expect(await app!.evaluate(`(async () => {
+    return window.gui_params?.thumbmarkEnabled === false &&
+      typeof window.getDeviceFingerprint === 'function' && await window.getDeviceFingerprint() === null;
+  })()`)).toBe(true)
   const evidence = path.resolve('.acde/native-evidence')
   await mkdir(evidence, { recursive: true })
 
@@ -111,6 +115,27 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   const homePath = '/' + username
   await currentDirectory(homePath).waitFor({ timeout: 45000 })
   console.log('Native Files opened the new account’s home directory')
+  const trashIconsUpdated = await app!.evaluate(`(() => {
+    const fixture = document.createElement('div');
+    fixture.hidden = true;
+    fixture.innerHTML = '<div class="item"><div class="item-icon"><img></div></div>' +
+      '<div class="item"><div class="item-icon"><img></div></div>' +
+      '<div class="window"><img class="window-head-icon"></div>';
+    const [item, shortcut, explorer] = fixture.children;
+    item.setAttribute('data-path', window.trash_path);
+    shortcut.setAttribute('data-shortcut_to_path', window.trash_path.toUpperCase());
+    explorer.setAttribute('data-path', window.trash_path);
+    document.body.appendChild(fixture);
+    try {
+      window.update_trash_icons(false);
+      return [...fixture.querySelectorAll('img')].every(img =>
+        img.getAttribute('src') === window.icons['trash-full.svg']);
+    } finally {
+      fixture.remove();
+      window.update_trash_icons(true);
+    }
+  })()`)
+  expect(trashIconsUpdated).toBe(true)
   await app!.locator('.files-tab .new-folder-btn').click()
   const input = app!.locator('.files-tab .item-name-editor-active')
   await input.waitFor()
