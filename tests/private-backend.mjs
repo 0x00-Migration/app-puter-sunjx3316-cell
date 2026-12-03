@@ -65,6 +65,8 @@ try {
   const gui = await get(4195, 'acde.local', '/')
   assert.equal(gui.status, 200)
   assert.ok(gui.body.includes('/dist/bundle.min.js'), 'Real Puter GUI bundle missing')
+  assert.match(gui.body, /<script defer src="\/_desktop\/offline-account\.js"><\/script>/,
+    'The bundled local signup controls must load as a classic script in Dopame')
   const api = await get(4196, 'localhost:4196', '/version')
   assert.equal(api.status, 200)
   assert.equal(JSON.parse(api.body).version, '26.07')
