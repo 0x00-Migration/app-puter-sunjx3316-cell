@@ -102,6 +102,9 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   expect(signedIn).toBe(true)
   console.log('Native window signed in as the newly registered local account')
   await app!.locator('.dashboard-sidebar-item[data-section="files"]').first().click({ timeout: 45000 })
+  // The test's in-document login keeps the previous Files selection. Use the
+  // original Home action to open the signed-in account's own directory.
+  await app!.locator('.files-tab .directories [data-folder="Home"]').first().click({ timeout: 45000 })
   const currentDirectory = (dir: string) => app!.locator(
     '.files-tab .path-breadcrumbs .dirname[aria-current="page"][data-path=' + JSON.stringify(dir) + ']'
   )
