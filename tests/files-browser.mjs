@@ -69,6 +69,17 @@ async function tab() {
     return r.continue()
   })
   const p = await ctx.newPage()
+  if (privateProxy) {
+    p.on('requestfailed', (req) => {
+      const u = new URL(req.url())
+      console.log('Private request failed', req.method(), u.host, u.pathname, req.failure()?.errorText)
+    })
+    p.on('response', (res) => {
+      if (res.status() < 400) return
+      const u = new URL(res.url())
+      console.log('Private response', res.status(), u.host, u.pathname)
+    })
+  }
   p.on('pageerror', (error) =>
     console.log(
       'Page script:',
@@ -171,6 +182,33 @@ try {
     await a.context().close()
     a = await tab()
     const tok = await account(a, '/login', { username, password })
+    const checksPage = await tab()
+    const accountChecks = await checksPage.evaluate(
+      async ({ username, password }) => {
+        async function post(endpoint, data) {
+          const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+          })
+          return response.json()
+        }
+        const external = username + 'mail'
+        const ordinary = await post('/signup', {
+          username: external,
+          password,
+          email: external + '@example.test'
+        })
+        const wrong = await post('/login', { username, password: password + '-wrong' })
+        return {
+          externalNeedsConfirmation: Boolean(ordinary.user?.requires_email_confirmation),
+          wrongPasswordAccepted: Boolean(wrong.token)
+        }
+      },
+      { username, password }
+    )
+    await checksPage.context().close()
+    assert.deepEqual(accountChecks, { externalNeedsConfirmation: true, wrongPasswordAccepted: false })
     console.log('PASS account registration and password login')
     await desktop(a, tok)
     await a.locator('.new-folder-btn').first().click()
@@ -178,7 +216,16 @@ try {
     await a.keyboard.press('Enter')
     await enterFolder(a)
     await uploadText(a, filename, original)
-    await fileRow(a, filename).waitFor()
+    try {
+      await fileRow(a, filename).waitFor()
+    } catch (error) {
+      const surface = (await a.locator('body').innerText()).replace(
+        /eyJ[\w.-]+|https?:\/\/\S+/g,
+        '[resource]'
+      )
+      console.log('Upload surface:', surface.slice(-500))
+      throw error
+    }
     const b = await tab()
     await desktop(b, await account(b, '/login', { username, password }))
     await enterFolder(b)
@@ -219,12 +266,49 @@ try {
     await editorB.getByRole('button', { name: '放弃草稿并载入' }).click()
     await editorB.getByText('已载入 · UTF-8', { exact: true }).waitFor()
     assert.equal(await editorB.locator('#content').inputValue(), changed)
+    const editors = [editorA, editorB]
+    const drafts = ['并发编辑甲', '并发编辑乙']
+    await Promise.all(editors.map((editor, i) => editor.locator('#content').fill(drafts[i])))
+    const waiting = []
+    async function releaseTogether(route) {
+      waiting.push(route)
+      if (waiting.length === 2) await Promise.all(waiting.map((request) => request.continue()))
+    }
+    const saveRoute = '**/_desktop/text/save'
+    await Promise.all([a.route(saveRoute, releaseTogether), b.route(saveRoute, releaseTogether)])
+    await Promise.all(editors.map((editor) => editor.locator('#save').click()))
+    await Promise.all(
+      editors.map((editor) =>
+        editor
+          .locator('#status')
+          .filter({ hasText: /已保存|文件已在其他窗口修改/ })
+          .waitFor()
+      )
+    )
+    const outcomes = await Promise.all(editors.map((editor) => editor.locator('#status').innerText()))
+    const winner = outcomes.indexOf('已保存')
+    assert.ok(winner >= 0 && outcomes[1 - winner].includes('文件已在其他窗口修改'))
+    assert.equal(await editors[1 - winner].locator('#content').inputValue(), drafts[1 - winner])
+    const stored = await reader.evaluate(
+      async (file) => (await puter.fs.read(file)).text(),
+      '/' + username + '/' + folder + '/' + filename
+    )
+    assert.equal(stored, drafts[winner])
+    await Promise.all([a.unroute(saveRoute, releaseTogether), b.unroute(saveRoute, releaseTogether)])
+    console.log('PASS simultaneous saves commit exactly one version and preserve the losing draft')
     // Close the actual editor windows, returning focus to the original Files views.
     for (const [files, edit] of [
       [a, editorA],
       [b, editorB]
     ]) {
       await edit.getByRole('button', { name: '返回文件' }).click()
+      if (
+        await edit
+          .getByRole('button', { name: '放弃更改并关闭' })
+          .isVisible()
+          .catch(() => false)
+      )
+        await edit.getByRole('button', { name: '放弃更改并关闭' }).click()
       if (edit.page() === files)
         await files.locator('iframe[data-app="editor"]').waitFor({ state: 'hidden' })
     }

@@ -61,20 +61,6 @@ try {
     } catch {}
     await delay(1000)
   }
-  if (!ready) {
-    const lines = (await readFile(logPath, 'utf8')).split(/\r?\n/)
-    console.error(
-      lines
-        .filter(
-          (line) =>
-            /ENOENT|EACCES|ERR_INVALID_URL|Cannot find module|Error:|exited|No such file/i.test(line) &&
-            !/token|secret|password|authorization|key|https?:\/\//i.test(line)
-        )
-        .slice(-12)
-        .map((line) => line.slice(0, 260))
-        .join('\n')
-    )
-  }
   assert.ok(ready, 'Private packaged GUI did not start')
   const gui = await get(4195, 'acde.local', '/')
   assert.equal(gui.status, 200)
@@ -86,6 +72,20 @@ try {
     'PASS installed package starts its real GUI and API on separate private Dopame socket routes'
   )
   await exercisePrivateWindows(sockets)
+} catch (error) {
+  const lines = (await readFile(logPath, 'utf8')).split(/\r?\n/)
+  const relevant = lines.filter(
+    (line) =>
+      /ECONN|ENOENT|EACCES|ERR_INVALID_URL|Cannot find module|Error:|exited|No such file/i.test(line) &&
+      !/token|secret|password|authorization|cookie|signature|\bkey\b|https?:\/\//i.test(line)
+  )
+  console.error(
+    relevant
+      .slice(-16)
+      .map((line) => line.slice(0, 260))
+      .join('\n')
+  )
+  throw error
 } finally {
   backend.kill('SIGTERM')
   const force = setTimeout(() => backend.kill('SIGKILL'), 5000)

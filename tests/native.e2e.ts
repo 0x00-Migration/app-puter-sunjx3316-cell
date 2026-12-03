@@ -1,5 +1,5 @@
 import { test, expect } from 'acdev/test'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 test('opens the original desktop and edits a UTF-8 file in the installed native window', async ({
@@ -25,6 +25,9 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
     )
     .toBe(true)
   console.log('Native window opened the original Puter GUI without a manual refresh')
+  const evidence = path.resolve('.acde/native-evidence')
+  await mkdir(evidence, { recursive: true })
+  await app!.screenshot({ path: path.join(evidence, 'native-desktop.png') })
 
   const username = 'native' + Date.now().toString(36)
   const password = 'Device1!' + crypto.randomUUID()
@@ -33,7 +36,7 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   const row = (name: string) => app!.locator('.row[data-name=' + JSON.stringify(name) + ']').first()
   await app!.evaluate("location.assign('/?action=signup'); true")
   const signup = app!.locator('form.signup-form')
-  await signup.locator('[data-puter-offline-account]').waitFor({timeout:45000})
+  await signup.locator('[data-puter-offline-account]').waitFor({ timeout: 45000 })
   await signup.locator('[data-puter-offline-account]').click()
   await signup.locator('[name="username"]').fill(username)
   await signup.locator('[name="password"]').fill(password)
@@ -101,4 +104,5 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
     )
     .toBe('原生保存成功')
   console.log('Native Files uploaded, opened and saved Chinese text through the actual installed editor')
+  await app!.screenshot({ path: path.join(evidence, 'native-saved.png') })
 })

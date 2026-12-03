@@ -10,6 +10,21 @@
 
 SQLite 版上游未预置可用的文本打开器。此移植把新编写的离线编辑器登记为真实 Files 文件处理器，取代指向在线 Notepad 的用途。它通过 Puter 签发的单文件读写链接访问文件，支持最大 1 MiB 的有效 UTF-8 文本，保留 UTF-8 BOM、LF、CRLF、旧式 CR 以及混排文件中保留的换行符。云 AI、在线应用商店和外部邮箱服务不在离线验收内。
 
+## 相对固定上游的新增功能
+
+| 功能 | 用途与复现 |
+| --- | --- |
+| 保留域的本机账户 | 固定上游的新密码账户要求邮箱确认。打开注册页，勾选“使用本机账户”，分别输入两个不同用户名，观察保留地址随之更新。选择其中一个用户名完成注册，退出后以其密码登录。整个过程无需邮件。|
+| Files 的离线文本编辑与冲突提示 | 固定上游的空白 SQLite 库没有可打开文本的编辑器，本地实现接入了原版 Files 的文件关联。在两个窗口各自双击同一个文本文件。甲窗口编辑保存，乙窗口修改旧内容并保存，乙将显示冲突并保留草稿。关闭或重新登录后再打开文件，内容应为甲保存的版本。|
+
+可对照固定版本的 [Puter 注册实现](https://github.com/HeyPuter/puter/blob/47a7ccf10d7537eb0d79c0a21af04a7831d03ddb/src/backend/services/user/SignupService.ts#L555) 和 [SQLite 默认应用迁移](https://github.com/HeyPuter/puter/blob/47a7ccf10d7537eb0d79c0a21af04a7831d03ddb/src/backend/clients/database/migrations/sqlite/0002_add-default-apps.sql#L18)。
+
+下图来自 Linux 包第二轮全新数据目录的 Chromium 验收。一个窗口正保留本地草稿，另一个 Files 窗口稍后收到了改名通知。[工作流原始记录与截图](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/runs/47039379693)
+
+| 文件已变化，旧草稿仍可复制 | 第二个 Files 窗口已显示新名称 |
+| --- | --- |
+| ![冲突提示和仍在编辑器中的旧稿](docs/evidence/editor-conflict-draft.png) | ![Files 中的中文改名结果](docs/evidence/second-window-renamed.png) |
+
 ## 构建与验证
 
 使用 Linux x86-64、Node.js 24.19.0、Bun 1.4.5 和官方 acdev 0.1.3。版本化工具、Linux 运行时与开发工具的原版 SHA-256 记录于 `tools/install-acdev-0.1.3.sh`。完整的依赖安装、打包和验收命令保存在 `.github/workflows/check.yml`。

@@ -53,7 +53,7 @@ jobs:
         run: |
           payload=$(find .acde -name puter-runtime.tgz -type f)
           test -f "$payload"
-          node tests/package-cycles.mjs "$payload"
+          bash tests/offline-linux.sh node tests/package-cycles.mjs "$payload"
       - name: Verify byte-for-byte editor newline preservation in Chromium
         if: always()
         env:
@@ -70,16 +70,18 @@ jobs:
         id: native
         if: always()
         run: acdev test tests/native.e2e.ts --timeout 270000
-      - name: Retain native-window diagnostics
-        if: failure() && steps.native.outcome == 'failure'
+      - name: Retain native-window screenshots
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: puter-native-window
-          path: .acde/test-results/**/screen.png
+          path: |
+            .acde/native-evidence/*.png
+            .acde/test-results/**/screen.png
           include-hidden-files: true
           if-no-files-found: ignore
       - name: Verify the installed GUI and API on the official private backend transport
         if: always()
         env:
           CHROME_PATH: /usr/bin/google-chrome
-        run: node tests/private-backend.mjs
+        run: bash tests/offline-linux.sh node tests/private-backend.mjs
