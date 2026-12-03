@@ -57,11 +57,11 @@ jobs:
           payload=$(find .acde -name puter-runtime.tgz -type f)
           test -f "$payload"
           bash tests/offline-linux.sh node tests/package-cycles.mjs "$payload"
-      - name: Verify byte-for-byte editor newline preservation in Chromium
+      - name: Verify in-window startup and editor newline bytes in Chromium
         if: always()
         env:
           CHROME_PATH: /usr/bin/google-chrome
-        run: node --test tests/text-format.test.cjs
+        run: node --test tests/text-format.test.cjs tests/startup.test.mjs
       - name: Archive production browser evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

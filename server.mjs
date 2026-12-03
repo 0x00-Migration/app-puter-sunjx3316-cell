@@ -26,17 +26,23 @@ async function guiReady(){
 const gateway=createServer(async (req,res)=>{
   const route=req.url.split('?')[0]
   const method=req.method
-  const wantsPage=(method==='GET' || method==='HEAD') &&
-    (route==='/' || route==='/dashboard' || req.headers.accept?.includes('text/html'))
-  // This host restarts the backend on top-level navigation. Wait for the
-  // private worker on the destination so the launcher cannot open itself.
-  const waitForDocument=wantsPage && route!=='/'
+  const readOnly=method==='GET' || method==='HEAD'
+  const startup=route==='/_desktop/startup'
+  const dashboard=['/', '/dashboard', '/dashboard/'].includes(route)
+  if(startup && !readOnly)return res.writeHead(405,{'allow':'GET, HEAD'}).end()
+  const wantsPage=readOnly && (dashboard || req.headers.accept?.includes('text/html'))
+  const canShowLauncher=readOnly && dashboard
+  const waitForDocument=wantsPage && !canShowLauncher && !startup
   const until=Date.now()+60000
   while(waitForDocument && !res.destroyed && !await guiReady() && Date.now()<until)await delay(200)
   if(res.destroyed)return
   await guiReady()
-  if(ready)return httpRelay.relay(req,res,destination(req))
-  if(wantsPage && !waitForDocument){
+  if(ready){
+    const target=destination(req)
+    if(startup)target.path='/dashboard'+req.url.slice(route.length)
+    return httpRelay.relay(req,res,target)
+  }
+  if(canShowLauncher){
     res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'})
     return res.end(method==='HEAD' ? undefined : launch)
   }

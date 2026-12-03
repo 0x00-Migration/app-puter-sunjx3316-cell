@@ -47,7 +47,7 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   try {
     await expect
       .poll(
-        () => evaluateWhenPresent("Boolean(location.pathname === '/dashboard' && window.puter && document.body?.innerText.trim())"),
+        () => evaluateWhenPresent("Boolean(location.pathname === '/' && window.puterStartedInPlace && window.puter && document.querySelector('.dashboard-sidebar-item[data-section=files]'))"),
         { timeout: 60000 }
       )
       .toBe(true)
@@ -56,10 +56,11 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
       path: location.pathname,
       launcher: document.querySelector('#status')?.textContent,
       hasSdk: Boolean(window.puter),
+      startedInPlace: Boolean(window.puterStartedInPlace),
     })`))
     throw error
   }
-  console.log('Native window opened the original Puter GUI without a manual refresh')
+  console.log('Native window opened the original Puter GUI without navigating away from the startup document')
   const evidence = path.resolve('.acde/native-evidence')
   await mkdir(evidence, { recursive: true })
 

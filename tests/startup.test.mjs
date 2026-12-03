@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const upstream = process.env.PUTER_UPSTREAM_DIR || path.join(root, 'upstream/puter')
+const { chromium } = createRequire(path.join(upstream, 'package.json'))('playwright')
+
+test('cold startup retries locally and parses the GUI without a second navigation', async t => {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const launcher = await readFile(new URL('../launch.html', import.meta.url), 'utf8')
+  const opened = []
+  const startup = []
+  const server = createServer((req, res) => {
+    if (req.headers['sec-fetch-mode'] === 'navigate') opened.push(req.url)
+    const url = new URL(req.url, 'http://localhost')
+    if (url.pathname === '/') {
+      res.writeHead(200, { 'content-type': 'text/html' })
+      return res.end(launcher.replace('</body>', '<script>window.initialWindow = true</script></body>'))
+    }
+    if (url.pathname === '/version') return res.end('{"version":"26.07"}')
+    if (url.pathname === '/_desktop/startup') {
+      startup.push(url.search)
+      if (startup.length === 1) return res.writeHead(503).end('Puter is starting')
+      res.writeHead(200, { 'content-type': 'text/html' })
+      return res.end(`<!doctype html><html><head><title>Original dashboard</title></head><body>
+        <p id="result">Waiting for original scripts</p>
+        <script>window.puter_gui_enabled = true;</script>
+        <script src="/gui.js"></script>
+        <script type="module">
+          window.addEventListener('load', () => {
+            document.querySelector('#result').textContent = startOriginalGui()
+          })
+        </script>
+        <script defer src="/adapter.js"></script>
+      </body></html>`)
+    }
+    if (url.pathname === '/gui.js') {
+      res.writeHead(200, { 'content-type': 'text/javascript' })
+      return res.end(`function startOriginalGui() {
+        return initialWindow && window.localAdapter ? 'Original dashboard booted in place' : 'Bad startup'
+      }`)
+    }
+    if (url.pathname === '/adapter.js') {
+      res.writeHead(200, { 'content-type': 'text/javascript' })
+      return res.end('window.localAdapter = true')
+    }
+    if (req.headers['sec-fetch-mode'] === 'navigate') return res.writeHead(404).end('Unexpected navigation')
+    res.writeHead(404).end()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  await page.goto('http://127.0.0.1:' + server.address().port + '/?action=signup')
+  const result = page.getByText('Original dashboard booted in place', { exact: true })
+  await result.or(page.getByText('Unexpected navigation', { exact: true })).waitFor({ timeout: 10000 })
+  assert.deepEqual(opened, ['/?action=signup'])
+  assert.deepEqual(startup, ['?action=signup', '?action=signup'])
+  assert.equal(await result.count(), 1)
+})

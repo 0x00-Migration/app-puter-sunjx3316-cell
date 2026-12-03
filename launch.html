@@ -15,34 +15,34 @@
 </head>
 <body>
   <main><h1>Puter</h1><p id="status" role="status">正在准备本机桌面。首次启动需要解压应用。</p>
-  <button id="retry" type="button" hidden>重试</button>
-  <a id="open" href="/dashboard" hidden>打开本机桌面</a></main>
+  <button id="retry" type="button" hidden>重试</button></main>
   <script>
     const english = !(navigator.language || '').toLowerCase().startsWith('zh')
     const statusText = document.getElementById('status')
     const retry = document.getElementById('retry')
-    const desktop = document.getElementById('open')
-    // The native host owns the root entry during boot. /dashboard is the
-    // original Puter route and can be reached without reopening that entry.
-    desktop.href = '/dashboard' + location.search + location.hash
     if (english) {
       document.documentElement.lang = 'en'
       statusText.textContent = 'Preparing your desktop. The first launch unpacks the application.'
       retry.textContent = 'Retry'
-      desktop.textContent = 'Open the local desktop'
     }
     let started = Date.now()
     async function check() {
       try {
-        const res = await fetch('/version')
-        if (res.ok && JSON.parse(await res.text()).version === '26.07') {
-          statusText.textContent = english ? 'The local desktop is ready.' : '本机桌面已就绪。'
-          desktop.hidden = false
-          location.assign(desktop.href)
-          return
+        const res = await fetch('/_desktop/startup' + location.search, { cache: 'no-store' })
+        if (res.ok && res.headers.get('content-type')?.startsWith('text/html')) {
+          const html = await res.text()
+          if (html.includes('window.puter_gui_enabled = true;')) {
+            // Parsing in this window preserves the backend while Puter's
+            // original scripts, configuration and styles load normally.
+            window.puterStartedInPlace = true
+            document.open()
+            document.write(html)
+            document.close()
+            return
+          }
         }
       } catch (error) {}
-      if (Date.now() - started < 180000) setTimeout(check, 750)
+      if (Date.now() - started < 300000) setTimeout(check, 1000)
       else {
         statusText.textContent = english ? 'The local service has not started yet.' : '本机服务尚未就绪，可以重试。'
         retry.hidden = false
