@@ -97,7 +97,7 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
     .toBe(true)
   await openRoute(
     '/dashboard',
-    "location.pathname === '/dashboard' && Boolean(document.querySelector('.dashboard-sidebar-item[data-section="files"]'))"
+    "location.pathname === '/dashboard' && Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]'))"
   )
   await app!.locator('.dashboard-sidebar-item[data-section="files"]').first().click({ timeout: 45000 })
   console.log('Native window registered a local account and opened original Files')
