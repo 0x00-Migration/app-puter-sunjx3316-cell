@@ -1,0 +1,3 @@
+[submodule "upstream/puter"]
+	path = upstream/puter
+	url = https://github.com/HeyPuter/puter.git
