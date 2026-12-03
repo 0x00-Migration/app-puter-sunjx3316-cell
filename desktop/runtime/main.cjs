@@ -7,6 +7,7 @@ const { randomBytes } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 const { handler: createTextHandler } = require('./text-service.cjs')
 const { relay, upgrade } = require('./http-relay.cjs')
+const { redirectInternalSockets } = require('./private-sockets.cjs')
 
 const root = path.resolve(__dirname,'../..')
 const state = path.resolve(process.env.ACDE_APP_DATA || process.env.PUTER_DESKTOP_DATA || path.join(root,'.local-state'))
@@ -32,22 +33,16 @@ net.Server.prototype.listen = function (...args) {
   }
   return listen.apply(this,args)
 }
+function privateSocketPath(port) {
+  return path.join(process.env.ACDE_APP_SOCKETS, port+'.sock')
+}
 function dial(port) {
-  return native ? {socketPath:path.join(process.env.ACDE_APP_SOCKETS,port+'.sock')} : {hostname:'127.0.0.1',port}
+  return native ? {socketPath:privateSocketPath(port)} : {hostname:'127.0.0.1',port}
 }
 if(native){
   // The host preload turns listen(port) into a private Unix socket. Upstream's
   // AWS SDKs still dial loopback by port; translate only these private endpoints.
-  const original = net.Socket.prototype.connect
-  net.Socket.prototype.connect = function(...args){
-    const options = Array.isArray(args[0]) ? args[0][0] : args[0]
-    if(options && typeof options==='object' && internalPorts.has(Number(options.port)) &&
-      ['127.0.0.1','localhost','::1'].includes(options.host || options.hostname || 'localhost')){
-      options.path=path.join(process.env.ACDE_APP_SOCKETS, Number(options.port)+'.sock')
-      delete options.port; delete options.host; delete options.hostname
-    }
-    return original.apply(this,args)
-  }
+  redirectInternalSockets(internalPorts, privateSocketPath)
 }
 
 function forward(source,upstreamHost) {
