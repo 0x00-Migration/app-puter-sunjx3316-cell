@@ -82,45 +82,29 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   await navigation(() => signup.locator('.signup-btn').click())
   const ready = "location.pathname === '/dashboard' && !new URLSearchParams(location.search).has('action') && Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]'))"
   await expect.poll(() => evaluateWhenPresent(ready), { timeout: 60000 }).toBe(true)
-  // The pinned test host clears browser storage at a document navigation.
-  // Verify the original form created a real account, then seed its real login
-  // session into the test page using the driver's storage fixture.
+  // The pinned test host reinitializes the page session on document navigation.
+  // Apply the genuine password login using Puter's usual session update, then
+  // exercise Files in that same document.
   const credentials = JSON.stringify(JSON.stringify({ username, password }))
-  const token = await app!.evaluate<string | null>(`(async () => {
+  const signedIn = await app!.evaluate<boolean>(`(async () => {
     const response = await fetch('/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: ${credentials},
     });
-    if (!response.ok) return null;
+    if (!response.ok) return false;
     const data = await response.json();
-    return typeof data.token === 'string' ? data.token : null;
+    if (!data.token || data.user?.username !== ${JSON.stringify(username)}) return false;
+    await window.update_auth_data(data.token, data.user);
+    return window.user?.username === data.user.username;
   })()`)
-  if (!token) throw new Error('Local account could not sign in with the registered password')
-  await navigation(() => app!.seedLocalStorage({ auth_token_v2: token }))
-  try {
-    await expect
-      .poll(
-        () => evaluateWhenPresent(`(
-          window.user?.username === ${JSON.stringify(username)} &&
-          !new URLSearchParams(location.search).has('action') &&
-          Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]'))
-        )`),
-        { timeout: 60000 }
-      )
-      .toBe(true)
-  } catch (error) {
-    console.log('Puter after signup:', await evaluateWhenPresent(`JSON.stringify({
-      path: location.pathname,
-      isSignup: Boolean(document.querySelector('form.signup-form')),
-      expectedAccount: window.user?.username === ${JSON.stringify(username)},
-      hasAccount: Boolean(window.user?.username),
-      hasStoredSession: Boolean(localStorage.getItem('auth_token_v2')),
-      hasFiles: Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]')),
-    })`))
-    throw error
-  }
+  expect(signedIn).toBe(true)
   await app!.locator('.dashboard-sidebar-item[data-section="files"]').first().click({ timeout: 45000 })
+  const currentDirectory = (dir: string) => app!.locator(
+    '.files-tab .path-breadcrumbs .dirname[aria-current="page"][data-path=' + JSON.stringify(dir) + ']'
+  )
+  const homePath = '/' + username
+  await currentDirectory(homePath).waitFor({ timeout: 45000 })
   console.log('Native window signed in as the newly registered local account and opened original Files')
   await app!.locator('.files-tab .new-folder-btn').click()
   const input = app!.locator('.files-tab .item-name-editor-active')
@@ -128,15 +112,7 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   await input.fill(folder)
   await input.press('Enter')
   await row(folder).dblclick()
-  await expect
-    .poll(
-      () =>
-        app!.evaluate(
-          `document.querySelector('.dirname[aria-current="page"]')?.textContent.includes(${JSON.stringify(folder)})`
-        ),
-      { timeout: 15000 }
-    )
-    .toBe(true)
+  await currentDirectory(homePath + '/' + folder).waitFor({ timeout: 15000 })
   const fixture = path.join(home, filename)
   await writeFile(fixture, '第一行\n')
   await acde.chooseFiles([fixture])
