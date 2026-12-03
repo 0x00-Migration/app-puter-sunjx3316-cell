@@ -2,14 +2,21 @@
 
 本项目将 [HeyPuter/puter 的 26.07 版本](https://github.com/HeyPuter/puter/tree/47a7ccf10d7537eb0d79c0a21af04a7831d03ddb) 移植到 Dopame Linux x86-64。子模块固定到 `47a7ccf10d7537eb0d79c0a21af04a7831d03ddb`。安装包包含原版桌面、Files、账户服务、SQLite、本地对象存储、Puter.js、Node.js 24 及运行依赖。原版、桌面适配代码和本地编辑器均按 AGPL-3.0 发布。迁移使用了 OpenAI Codex。
 
-## 使用
+## 在 Dopame OS 安装和打开
 
-在 GitHub Actions 的对应构建中下载 `puter-linux-x86_64` 构件。解开外层 ZIP 后，再用 `tar -xf puter-linux-x86_64.tar` 解开安装包，用 Dopame 打开包含 `package.json` 的目录。首次打开会显示本机准备页，随后进入 Puter。[构建与安装包](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/workflows/check.yml)
+1. 使用本仓库当前版本构建好的 `.acde` 包目录。评审环境若已装好该包，可以直接从 Dopame 桌面打开 **Puter**。
+2. 手动安装时，在 Dopame 的文件管理器中打开主目录、显示隐藏文件，并找到 `.local/share/acde/packages`。若目录还不存在，用文件管理器创建缺少的层级。
+3. 将完整包目录复制到 `packages` 下并命名为 `puter`，确认路径为 `~/.local/share/acde/packages/puter/package.json`。进入下一次 Dopame 桌面会话后，打开 **Puter**。首次启动会显示本机准备页，随后自动进入 Puter。[Dopame 本机安装文档](https://docs.dopame.ai/zh/guide/install/)
+
+安装和使用只需要图形界面。运行时与依赖都随包提供，无需打开终端、安装依赖或修改系统配置。使用 GitHub Actions 下载包的步骤见下方的「开发者构建与 CI 验证」。
+
+## 核心流程与两轮验收
 
 1. 在原版注册页勾选“使用本机账户”，填用户名和密码。邮箱会随用户名生成，例如用户名 `lin` 对应 `lin@puter.test`。这是本机保留地址，使用密码即可登录，账号记录仍标记邮箱未经验证。取消勾选可恢复普通邮箱注册，其他邮箱和既有邮件占位账户沿用上游的确认流程。
-2. 在 Files 新建目录，然后上传文件。双击文本文件会打开包内编辑器。点击“保存”或按 Ctrl+S，点击“返回文件”回到原窗口。文件和账户保存在应用私有数据目录。
-3. 用同一账号打开第二个 Files 窗口，可以观察改名和移入回收站。保存进行中再次按 Ctrl+S，会在当前写入成功后保存最后一次明确请求的版本。两个编辑器修改同一版本时，先成功保存的内容会保留。后保存的窗口会显示冲突并保留当前草稿，可以复制草稿或明确选择重新载入。
-4. 在 Files 顶部打开视图菜单，选择 **Grid**（网格）。关闭应用所有窗口后重新打开，用原账号登录，Files 应保留网格视图，打开原目录即可读回已保存的文件。
+2. 在 Files 新建目录，上传一份 UTF-8 文本，从文件菜单下载并核对原文件名和内容。双击打开包内编辑器，修改后点击“保存”或按 Ctrl+S。点击“返回文件”回到 Files，再次打开并核对内容。保存进行中再次按 Ctrl+S，会在当前写入成功后保存最后一次明确请求的版本。
+3. 用同一账号打开第二个 Files 窗口。两个编辑器修改同一版本时，先成功保存的内容会保留。后保存的窗口会显示冲突并保留当前草稿，可以复制草稿或明确选择重新载入。返回 Files，改名并将测试文件移入回收站，在第二个窗口观察改名及移除。另存一份经过编辑器保存的文本，供重开后核对。
+4. 在 Files 顶部的视图菜单里选择 **Grid**（网格）。完全退出 Puter，再从 Dopame 桌面打开。用原账号进入 Files，确认视图仍为网格、原目录和保存的文件仍可打开、移出的文件可在回收站找到。账户、文件及偏好都保存在应用私有数据中。
+5. 在原账号的上一轮目录下建一个子目录，再执行第 2、3 步。在子目录里使用新的测试文件，原目录中用于核对的文件仍可读回。再次测试注册时使用新用户名，然后回到原账号做第二轮文件操作。切换到 **List**（列表），完全退出后重开，确认列表视图及两轮结果仍在。
 
 Files 的「新建文件夹」和「上传」可用 Tab 聚焦，再按 Enter 操作。辅助技术可按文件名定位编辑区域，找到「文本内容」和「保存」，并读取载入、保存或冲突状态。
 
@@ -24,15 +31,15 @@ SQLite 版上游未预置可用的文本打开器。此移植把新编写的离�
 
 可对照固定版本的 [Puter 注册实现](https://github.com/HeyPuter/puter/blob/47a7ccf10d7537eb0d79c0a21af04a7831d03ddb/src/backend/services/user/SignupService.ts#L555) 和 [SQLite 默认应用迁移](https://github.com/HeyPuter/puter/blob/47a7ccf10d7537eb0d79c0a21af04a7831d03ddb/src/backend/clients/database/migrations/sqlite/0002_add-default-apps.sql#L18)。
 
-下图来自 Linux 包第二轮全新数据目录的 Chromium 验收。一个窗口正保留本地草稿，另一个 Files 窗口稍后收到了改名通知。[工作流原始记录与截图](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/runs/47039379693)
+下图来自早期 Linux 安装包的 Chromium 验收。一个窗口正保留本地草稿，另一个 Files 窗口收到了改名通知。[工作流原始记录与截图](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/runs/47039379693)
 
 | 文件已变化，旧草稿仍可复制 | 第二个 Files 窗口已显示新名称 |
 | --- | --- |
 | ![冲突提示和仍在编辑器中的旧稿](docs/evidence/editor-conflict-draft.png) | ![Files 中的中文改名结果](docs/evidence/second-window-renamed.png) |
 
-## 构建与验证
+## 开发者构建与 CI 验证
 
-使用 Linux x86-64、Node.js 24.19.0、Bun 1.4.5 和官方 acdev 0.1.3。版本化工具、Linux 运行时与开发工具的原版 SHA-256 记录于 `tools/install-acdev-0.1.3.sh`。完整的依赖安装、打包和验收命令保存在 `.github/workflows/check.yml`。
+CI 在 Linux x86-64 上使用 Node.js 24.19.0、Bun 1.4.5、acdev 0.1.3 及同版本 `@acde/api`。CLI、Linux 运行时和开发工具的 SHA-256 记录于 `tools/install-acdev-0.1.3.sh`。赛方 FAQ 推荐 acdev 2.0.7，本仓库的可复现构建和测试记录对应 0.1.3。完整命令见 `.github/workflows/check.yml`。[星探计划 FAQ](https://0x00.community/zh-CN/events/star-hunter/)
 
 ```sh
 git submodule update --init --depth 1
@@ -43,8 +50,8 @@ acdev check --platform linux
 acdev build
 ```
 
-构建目录为 `.acde`。CI 另将其归档为 `puter-linux-x86_64.tar`。独立预览可执行 `node tools/stage.mjs --preview`，然后运行 `node .puter-stage/preview/desktop/runtime/main.cjs`，打开 `http://puter.localhost:4195`。支持通过 `PUTER_DESKTOP_DATA` 指定独立的测试数据目录。
+构建输出在 `.acde`。下载当前提交的 `puter-linux-x86_64` 构件后，可以在图形归档工具中逐层解开 ZIP 和其中的 TAR。将解出的 `package.json`、`backend` 和 `web` 一起放在同一个目录，再按上面的图形安装步骤操作。开发环境也可以执行 `tar -xf puter-linux-x86_64.tar -C <目标目录>`。独立预览可执行 `node tools/stage.mjs --preview`，然后运行 `node .puter-stage/preview/desktop/runtime/main.cjs`，打开 `http://puter.localhost:4195`。支持通过 `PUTER_DESKTOP_DATA` 指定测试数据目录。[构建与安装包](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/workflows/check.yml)
 
-`tests/files-browser.mjs` 在 Chromium 中使用真实注册、密码登录和原版 Files，拒绝非本机浏览器请求。`tests/package-cycles.mjs` 从构建产物中解压应用，用两个全新的数据目录分别执行验收。两轮都核对中文文件保存、并发草稿保留、BOM/CRLF 字节和跨窗改名及回收。重启阶段用全新的浏览器会话登录，读回文件并核对已选的网格视图。
+`tests/package-cycles.mjs` 从构建产物中解压应用，在仅有本机回环的 Linux 网络环境中用 Chromium 进行验收。第一轮使用空白应用数据目录。应用进程和浏览器完全退出后，第二轮用第一轮的账号登录，先核对网格视图、保存文件的字节和回收站记录，再在保留的目录下运行整套流程。两轮都覆盖本机注册与密码登录、目录、上传下载、编辑保存、BOM/CRLF 字节、并发冲突与草稿、跨窗改名及回收。最后再次重启，核对列表视图和两轮的已保存文件及回收站记录。浏览器崩溃、未捕获的页面或服务异常、以及超时都会使验收失败。
 
-`tests/native.e2e.ts` 使用 acdev 验证 Dopame 窗口自动打开、本机注册和登录、建文件夹、上传、编辑及保存后读回。[Linux 安装包及原生验收记录](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/runs/47095688135)
+`tests/native.e2e.ts` 使用固定版本的 acdev 测试宿主，验证原生窗口自动打开、本机注册和登录、建文件夹、上传、编辑及保存后读回。这个测试和 Linux Chromium 的两轮验收都在 GitHub Actions 运行。评审提供的干净 Dopame OS 上的图形安装与完整两轮操作，需要在该桌面环境中按上述步骤验证。[Linux 安装包及原生验收记录](https://github.com/0x00-Migration/app-puter-sunjx3316-cell/actions/runs/47095688135)

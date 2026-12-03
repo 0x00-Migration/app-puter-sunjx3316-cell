@@ -48,7 +48,7 @@ jobs:
           path: ${{ runner.temp }}/puter-linux-x86_64.tar
           compression-level: 0
           retention-days: 14
-      - name: Two clean package cycles with offline browser traffic and process restarts
+      - name: Run the full offline checklist twice on the same package profile
         env:
           CHROME_PATH: /usr/bin/google-chrome
           PUTER_EVIDENCE_DIR: ${{ runner.temp }}/puter-evidence

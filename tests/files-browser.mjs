@@ -7,6 +7,18 @@ import path from 'node:path'
 const upstream = process.env.PUTER_UPSTREAM_DIR || path.resolve('upstream/puter')
 const { chromium } = createRequire(path.join(upstream, 'package.json'))('playwright')
 const site = process.env.PUTER_TEST_URL || 'http://puter.localhost:4195'
+const finalRestart = process.argv.includes('--check-final-state')
+const restart = finalRestart || process.argv.includes('--check-restart')
+const identityFile = process.env.PUTER_TEST_IDENTITY
+if (restart) assert.ok(identityFile, 'A restart check needs the first pass identity file')
+function newCredentials() {
+  return {
+    username: 'desktop' + randomBytes(8).toString('hex'),
+    password: 'aA1!' + randomBytes(18).toString('hex')
+  }
+}
+const credentials = restart ? JSON.parse(await readFile(identityFile, 'utf8')) : newCredentials()
+const { username } = credentials
 const privateProxy = process.env.PUTER_TEST_PROXY ? new URL(process.env.PUTER_TEST_PROXY) : null
 if (
   privateProxy &&
@@ -21,22 +33,27 @@ const browser = await chromium.launch({
   ...(privateProxy ? { proxy: { server: privateProxy.origin, bypass: '<-loopback>' } } : {}),
   headless: true
 })
-const restart = process.argv.includes('--check-restart')
-const credentials = restart
-  ? JSON.parse(await readFile(process.env.PUTER_TEST_IDENTITY, 'utf8'))
-  : { username: 'desktop' + Date.now().toString(36), password: 'aA1!' + randomBytes(18).toString('hex') }
-const { username, password } = credentials
 const original = '\uFEFF第一行\r\n原始内容\r\n'
 const filename = '中文 名称.txt'
-const folder = '本机协作'
 const changed = '第一行\n已保存的中文\n'
+const rootFolder = '本机协作'
+const secondFolder = '第二轮'
 const homePath = '/' + username
-const folderPath = homePath + '/' + folder
+const rootFolderPath = homePath + '/' + rootFolder
+const secondFolderPath = rootFolderPath + '/' + secondFolder
+const folder = restart ? secondFolder : rootFolder
+const folderPath = restart ? secondFolderPath : rootFolderPath
+const retainedName = '重启留存.txt'
+const retainedContent = ['第一轮保存的文件\n', '第二轮保存的文件\n']
+const renamed = ['已更名.txt', '已更名-第二轮.txt']
+const round = restart ? 1 : 0
+const pageErrors = []
 const filesRequests = new WeakMap()
 const filesPreferences = new Set(['view_mode', 'sort_column', 'sort_direction', 'column_widths'])
 const diagnosticDirectories = new Map([
   [homePath, 'Home'],
-  [folderPath, 'test folder'],
+  [rootFolderPath, 'first test folder'],
+  [secondFolderPath, 'second test folder'],
   [homePath + '/templates', 'templates']
 ])
 function trackFilesRequests(page) {
@@ -107,6 +124,14 @@ async function account(page, route, payload) {
 }
 async function tab() {
   const ctx = await browser.newContext({ serviceWorkers: 'block', locale: 'en-US' })
+  ctx.on('page', (page) => {
+    page.on('crash', () => pageErrors.push('Chromium page crashed'))
+    page.on('pageerror', (error) => {
+      const message = String(error.message).slice(0, 160).replace(/eyJ[\w.-]+/g, '[session]')
+      pageErrors.push(error.name + ': ' + message)
+      console.log('Page script:', error.name, message)
+    })
+  })
   await ctx.route('**/*', (r) => {
     const u = new URL(r.request().url())
     if (
@@ -129,15 +154,6 @@ async function tab() {
       console.log('Private response', res.status(), u.host, u.pathname)
     })
   }
-  p.on('pageerror', (error) =>
-    console.log(
-      'Page script:',
-      error.name,
-      String(error.message)
-        .slice(0, 160)
-        .replace(/eyJ[\w.-]+/g, '[session]')
-    )
-  )
   await p.goto(site + '/version')
   return p
 }
@@ -167,15 +183,19 @@ async function desktop(p, token) {
 }
 const currentDirectory = (page, absPath) =>
   page.locator('.files-tab .path-breadcrumbs .dirname[aria-current="page"][data-path=' + JSON.stringify(absPath) + ']')
-const fileRow = (p, name) => p.locator('.row[data-name=' + JSON.stringify(name) + ']').first()
-async function enterFolder(page) {
+const fileRow = (p, name) => p.locator('.files-tab .row[data-name=' + JSON.stringify(name) + ']').first()
+async function enterFolder(page, name, absPath) {
   try {
-    await fileRow(page, folder).dblclick()
-    await currentDirectory(page, folderPath).waitFor()
+    await fileRow(page, name).dblclick()
+    await currentDirectory(page, absPath).waitFor()
   } catch (error) {
     console.log('Files requests before opening the test folder:', filesRequests.get(page))
     throw error
   }
+}
+async function enterWorkingFolder(page) {
+  await enterFolder(page, rootFolder, rootFolderPath)
+  if (restart) await enterFolder(page, secondFolder, secondFolderPath)
 }
 async function uploadText(page, name, text) {
   const picker = page.waitForEvent('filechooser')
@@ -199,9 +219,9 @@ async function downloadText(page, name) {
   assert.equal(download.suggestedFilename(), name)
   return readFile(await download.path())
 }
-async function editorFrom(files) {
+async function editorFrom(files, name = filename) {
   const pages = files.context()
-  const item = fileRow(files, filename)
+  const item = fileRow(files, name)
   await item.dblclick({ timeout: 20000 })
   const limit = Date.now() + 15000
   while (Date.now() < limit) {
@@ -230,32 +250,49 @@ async function editorFrom(files) {
   )
   throw new Error('Files did not open the installed text editor')
 }
+const filesView = (page, mode) => page.locator(
+  mode === 'grid' ? '.files-tab .files-grid-view:not(.files-grid-view-sm)' : '.files-tab .files-list-view'
+)
+async function verifyRetainedState(page) {
+  await desktop(page, await account(page, '/login', credentials))
+  assert.equal(await page.evaluate(() => window.user?.username), username)
+  await filesView(page, finalRestart ? 'list' : 'grid').waitFor()
+  await enterFolder(page, rootFolder, rootFolderPath)
+  const savedRounds = finalRestart ? 2 : 1
+  for (let index = 0; index < savedRounds; index++) {
+    if (index === 1) await enterFolder(page, secondFolder, secondFolderPath)
+    await fileRow(page, retainedName).waitFor()
+    assert.deepEqual(await downloadText(page, retainedName), Buffer.from(retainedContent[index]))
+    assert.equal(await fileRow(page, filename).count(), 0)
+    assert.equal(await fileRow(page, renamed[index]).count(), 0)
+  }
+  const trash = await page.evaluate(() => window.trash_path)
+  await page.locator('.files-tab .directories [data-folder="Trash"]').click()
+  await currentDirectory(page, trash).waitFor()
+  for (const name of renamed.slice(0, savedRounds)) await fileRow(page, name).waitFor()
+  await screenshot(page, 'retained-trash')
+  console.log(
+    'PASS restart preserves account, Files view, saved file bytes and Trash entries for ' + savedRounds + ' round(s)'
+  )
+}
 try {
   if (restart) {
-    const p = await tab()
-    await desktop(p, await account(p, '/login', { username, password }))
-    await p.locator('.files-tab .files.files-grid-view').waitFor()
-    await enterFolder(p)
-    await fileRow(p, '重启留存.txt').waitFor()
-    assert.equal(await fileRow(p, '已更名.txt').count(), 0)
-    const text = await p.evaluate(
-      async ({ username, folder }) =>
-        (await puter.fs.read('/' + username + '/' + folder + '/重启留存.txt')).text(),
-      { username, folder }
-    )
-    assert.equal(text, changed)
-    console.log(
-      'PASS fresh browser and backend process preserve account, Files view, folder, saved file, and previous deletion'
-    )
-  } else {
+    const retained = await tab()
+    await verifyRetainedState(retained)
+    await retained.context().close()
+  }
+  if (!finalRestart) {
+    // Repeat signup on the second pass, then return to the first pass's
+    // account for all Files operations and preference changes.
+    const signupCredentials = restart ? newCredentials() : credentials
     let a = await tab()
     await a.goto(site + '/?action=signup', { waitUntil: 'domcontentloaded' })
     const signup = a.locator('form.signup-form:visible')
     await signup.locator('[data-puter-offline-account]').check()
-    await signup.locator('[name="username"]').fill(username)
-    assert.equal(await signup.locator('[name="email"]').inputValue(), username + '@puter.test')
-    await signup.locator('[name="password"]').fill(password)
-    await signup.locator('[name="confirm_password"]').fill(password)
+    await signup.locator('[name="username"]').fill(signupCredentials.username)
+    assert.equal(await signup.locator('[name="email"]').inputValue(), signupCredentials.username + '@puter.test')
+    await signup.locator('[name="password"]').fill(signupCredentials.password)
+    await signup.locator('[name="confirm_password"]').fill(signupCredentials.password)
     const registered = a.waitForResponse(
       (res) => new URL(res.url()).pathname === '/signup' && res.request().method() === 'POST'
     )
@@ -264,17 +301,18 @@ try {
     const namedDashboard = (name) => window.user?.username === name &&
       !new URLSearchParams(location.search).has('action') &&
       Boolean(document.querySelector('.dashboard-sidebar-item[data-section=files]'))
-    await a.waitForFunction(namedDashboard, username, { timeout: 45000 })
+    await a.waitForFunction(namedDashboard, signupCredentials.username, { timeout: 45000 })
     await a.context().clearCookies()
     await a.reload({ waitUntil: 'domcontentloaded' })
-    await a.waitForFunction(namedDashboard, username, { timeout: 45000 })
+    await a.waitForFunction(namedDashboard, signupCredentials.username, { timeout: 45000 })
     console.log('PASS original signup opens the new account and restores it after a cookie-free reload')
 
     // Exercise password login in a new independent session after signup.
     await a.context().close()
     a = await tab()
-    const tok = await account(a, '/login', { username, password })
+    await desktop(a, await account(a, '/login', credentials))
     const checksPage = await tab()
+    if (restart) await account(checksPage, '/login', signupCredentials)
     const accountChecks = await checksPage.evaluate(
       async ({ username, password }) => {
         async function post(endpoint, data) {
@@ -297,16 +335,16 @@ try {
           wrongPasswordAccepted: Boolean(wrong.token)
         }
       },
-      { username, password }
+      signupCredentials
     )
     await checksPage.context().close()
     assert.deepEqual(accountChecks, { externalNeedsConfirmation: true, wrongPasswordAccepted: false })
     console.log('PASS account registration and password login')
-    await desktop(a, tok)
+    if (restart) await enterFolder(a, rootFolder, rootFolderPath)
     await a.getByRole('button', { name: 'New folder', exact: true }).press('Enter')
     await a.locator('.row .item-name-editor:visible').first().fill(folder)
     await a.keyboard.press('Enter')
-    await enterFolder(a)
+    await enterFolder(a, folder, folderPath)
     if (privateProxy) {
       const [direct, fallback] = await Promise.all([
         a.waitForResponse(postedTo('/fs/startBatchWrite')),
@@ -334,8 +372,8 @@ try {
       throw error
     }
     const b = await tab()
-    await desktop(b, await account(b, '/login', { username, password }))
-    await enterFolder(b)
+    await desktop(b, await account(b, '/login', credentials))
+    await enterWorkingFolder(b)
     await fileRow(b, filename).waitFor()
     console.log('PASS File Manager folder and UTF-8 upload in two sessions')
     assert.deepEqual(await downloadText(b, filename), Buffer.from(original))
@@ -358,21 +396,16 @@ try {
     await screenshot(b, 'editor-conflict-draft')
     console.log('PASS Files opens real editor, save succeeds, stale save retains draft')
     const reader = await tab()
-    await desktop(reader, await account(reader, '/login', { username, password }))
-    await enterFolder(reader)
+    await desktop(reader, await account(reader, '/login', credentials))
+    await enterWorkingFolder(reader)
     const reopened = await editorFrom(reader)
     assert.equal(await reopened.locator('#content').inputValue(), changed)
-    const data = await reader.evaluate(
-      async ({ username, folder, filename }) => {
-        return Array.from(
-          new Uint8Array(
-            await (await puter.fs.read('/' + username + '/' + folder + '/' + filename)).arrayBuffer()
-          )
-        )
-      },
-      { username, folder, filename }
+    const filePath = folderPath + '/' + filename
+    const bytes = await reader.evaluate(
+      async (file) => Array.from(new Uint8Array(await (await puter.fs.read(file)).arrayBuffer())),
+      filePath
     )
-    assert.deepEqual(Buffer.from(data), Buffer.from('\uFEFF' + changed.replace(/\n/g, '\r\n')))
+    assert.deepEqual(Buffer.from(bytes), Buffer.from('\uFEFF' + changed.replace(/\n/g, '\r\n')))
     console.log('PASS re-login/reopen, original UTF-8 BOM and CRLF retained')
     const reload = editorB.locator('#reload')
     await reload.click()
@@ -404,7 +437,7 @@ try {
     assert.equal(await editors[1 - winner].locator('#content').inputValue(), drafts[1 - winner])
     const stored = await reader.evaluate(
       async (file) => (await puter.fs.read(file)).text(),
-      '/' + username + '/' + folder + '/' + filename
+      filePath
     )
     assert.equal(stored, drafts[winner])
     await Promise.all([a.unroute(saveRoute, releaseTogether), b.unroute(saveRoute, releaseTogether)])
@@ -427,24 +460,34 @@ try {
     }
     await fileRow(a, filename).click()
     await a.keyboard.press('F2')
-    await fileRow(a, filename).locator('.item-name-editor').fill('已更名.txt')
+    await fileRow(a, filename).locator('.item-name-editor').fill(renamed[round])
     await a.keyboard.press('Enter')
-    await fileRow(b, '已更名.txt').waitFor({ timeout: 12000 })
+    await fileRow(b, renamed[round]).waitFor({ timeout: 12000 })
     await screenshot(b, 'second-window-renamed')
-    await fileRow(a, '已更名.txt').click()
+    await fileRow(a, renamed[round]).click()
     await a.keyboard.press('Delete')
-    await fileRow(b, '已更名.txt').waitFor({ state: 'hidden', timeout: 12000 })
+    await fileRow(b, renamed[round]).waitFor({ state: 'hidden', timeout: 12000 })
     console.log('PASS live rename and trash in second isolated Files session')
-    if (process.env.PUTER_TEST_IDENTITY) {
-      await uploadText(a, '重启留存.txt', changed)
-      await fileRow(b, '重启留存.txt').waitFor()
+    if (identityFile) {
+      await uploadText(a, retainedName, '待编辑\n')
+      const retainedEditor = await editorFrom(a, retainedName)
+      await retainedEditor.locator('#content').fill(retainedContent[round])
+      await retainedEditor.getByRole('button', { name: '保存', exact: true }).click()
+      await retainedEditor.getByRole('status').filter({ hasText: /^已保存$/ }).waitFor()
+      await retainedEditor.getByRole('button', { name: '返回文件' }).click()
+      if (retainedEditor.page() === a)
+        await a.locator('iframe[data-app="editor"]').waitFor({ state: 'hidden' })
+      const viewLabel = restart ? 'List' : 'Grid'
+      const view = viewLabel.toLowerCase()
       await a.locator('.files-tab .view-toggle-btn').click()
-      await a.locator('.context-menu-active .contextmenu-label').getByText('Grid', { exact: true }).click()
-      await a.locator('.files-tab .files.files-grid-view').waitFor()
-      await a.waitForFunction(async () => (await puter.kv.get('view_mode')) === 'grid')
-      await writeFile(process.env.PUTER_TEST_IDENTITY, JSON.stringify(credentials), { mode: 0o600 })
+      await a.locator('.context-menu-active .contextmenu-label').getByText(viewLabel, { exact: true }).click()
+      await filesView(a, view).waitFor()
+      await a.waitForFunction(async (mode) => (await puter.kv.get('view_mode')) === mode, view)
+      if (!restart) await writeFile(identityFile, JSON.stringify(credentials), { mode: 0o600 })
+      console.log('PASS saved a file through the editor and persisted the ' + viewLabel + ' view for restart')
     }
   }
 } finally {
   await browser.close()
 }
+assert.deepEqual(pageErrors, [], 'The browser had uncaught page errors or crashed')
