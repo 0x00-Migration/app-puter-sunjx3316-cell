@@ -127,14 +127,63 @@ test('opens the original desktop and edits a UTF-8 file in the installed native 
   const content = `${editor}?.querySelector('[data-editor-control=content]')`
   await expect
     .poll(
-      () => app!.evaluate(`!${content}?.disabled && ${content}?.value === '第一行\\n'`),
+      () => app!.evaluate(`(() => {
+        const text = ${content};
+        if (!text) return { mounted: false };
+        const loaded = !text.disabled && text.value === '第一行\\n';
+        const box = text.getBoundingClientRect();
+        const win = text.closest('.window');
+        const style = getComputedStyle(win);
+        const front = document.elementFromPoint(box.left + 8, box.top + 8);
+        if (loaded && box.width > 20 && box.height > 20 && style.opacity === '1' && front === text) {
+          return true;
+        }
+        return {
+          loaded,
+          visible: win.getAttribute('data-is_visible'),
+          display: style.display,
+          opacity: style.opacity,
+          bounds: [box.left, box.top, box.width, box.height],
+          hitTag: front?.localName ?? null,
+          hitWindow: front?.closest('.window')?.className ?? null,
+          progressOpen: Boolean(document.querySelector('.window-progress')),
+        };
+      })()`),
       { timeout: 20000 }
     )
     .toBe(true)
-  const editorRegion = app!.getByRole('region', { name: filename, exact: true })
-  await editorRegion.getByRole('textbox', { name: '文本内容', exact: true }).fill('原生保存成功')
-  await editorRegion.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(editorRegion.getByRole('status')).toHaveText('已保存', { timeout: 15000 })
+  // Check the semantic relationships while the editor is in front. Chromium
+  // also resolves the same controls by role and exercises them by keyboard.
+  const semantics = await app!.evaluate(`(() => {
+    const region = ${editor};
+    const text = ${content};
+    const name = document.getElementById(region.getAttribute('aria-labelledby'));
+    const status = document.getElementById(text.getAttribute('aria-describedby'));
+    return {
+      tag: region.localName,
+      name: name && region.contains(name) ? name.textContent : null,
+      textLabel: text.getAttribute('aria-label'),
+      describesStatus: Boolean(status && region.contains(status) && status.getAttribute('role') === 'status'),
+    };
+  })()`)
+  expect(semantics).toEqual({
+    tag: 'section',
+    name: filename,
+    textLabel: '文本内容',
+    describesStatus: true,
+  })
+  await app!.evaluate(`(() => {
+    const text = ${content};
+    text.value = '原生保存成功';
+    text.dispatchEvent(new Event('input', { bubbles: true }));
+    ${editor}.querySelector('[data-editor-control=save]').click();
+    return true;
+  })()`)
+  await expect
+    .poll(() => app!.evaluate(`${editor}?.querySelector('[data-editor-control=status]')?.textContent`), {
+      timeout: 15000
+    })
+    .toBe('已保存')
   const filePath = '/' + username + '/' + folder + '/' + filename
   await expect
     .poll(

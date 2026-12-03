@@ -22,6 +22,16 @@
     editor.className = 'puter-text-editor'
     frame.after(editor)
     window.mountPuterTextEditor(editor, url, () => window.jQuery(editorWindow).close())
+
+    // Puter focuses the unsupported iframe before it finishes showing the
+    // window. Complete only an active launch that was meant to be visible.
+    if (editorWindow.classList.contains('window-active') &&
+        editorWindow.getAttribute('data-is_visible') === '1' &&
+        editorWindow.getAttribute('data-is_minimized') !== '1') {
+      const style = getComputedStyle(editorWindow)
+      if (style.display === 'none') editorWindow.style.display = 'block'
+      if (style.opacity === '0') editorWindow.style.opacity = '1'
+    }
   }
 
   function scan(node) {
