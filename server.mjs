@@ -1,12 +1,11 @@
 import { spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
 import { createServer } from 'node:http'
-import { access, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import httpRelay from './desktop/runtime/http-relay.cjs'
+import { prepareEngine } from './desktop/runtime/engine-install.mjs'
 
 const here=path.dirname(fileURLToPath(import.meta.url))
 const archive=path.resolve(here,'../web/puter-runtime.tgz')
@@ -69,11 +68,6 @@ const stop=()=>{
 process.once('SIGTERM',stop)
 process.once('SIGINT',stop)
 process.once('exit',()=>child?.proc.kill('SIGTERM'))
-const digest=createHash('sha256')
-for await(const part of createReadStream(archive))digest.update(part)
-const installs=path.join(data,'engines')
-await mkdir(installs,{recursive:true,mode:0o700})
-const dest=path.join(installs,digest.digest('hex'))
 function run(file,args,options){
   const proc=spawn(file,args,options)
   const done=new Promise((resolve,reject)=>{
@@ -85,14 +79,8 @@ function run(file,args,options){
   })
   return {proc,done}
 }
-try{await access(path.join(dest,'desktop/runtime/main.cjs'))}catch(error){
-  if(error.code!=='ENOENT')throw error
-  const scratch=await mkdtemp(path.join(installs,'install-'))
-  try{
-    await run('tar',['-xzf',archive,'-C',scratch],{stdio:'inherit'}).done
-    try{await rename(scratch,dest)}catch(e){if(!['EEXIST','ENOTEMPTY'].includes(e.code))throw e}
-  }finally{await rm(scratch,{recursive:true,force:true})}
-}
+const dest=await prepareEngine(archive,data,(payload,scratch)=>
+  run('tar',['-xzf',payload,'-C',scratch],{stdio:'inherit'}).done)
 // The gateway owns the host control channel and sends SIGTERM to the worker.
 const env={...process.env,PUTER_DESKTOP_BOOTSTRAP:'1',OTEL_SDK_DISABLED:'true'}
 delete env.ACDE_APP_CONTROL

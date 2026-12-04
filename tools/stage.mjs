@@ -2,6 +2,7 @@ import { cp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
+import { archiveDigest } from '../desktop/runtime/engine-install.mjs'
 
 const project=fileURLToPath(new URL('../',import.meta.url))
 const source=path.resolve(process.env.PUTER_UPSTREAM_DIR || path.join(project,'upstream/puter'))
@@ -54,6 +55,8 @@ if(!preview){
   const bundle=path.join(project,'bundle')
   await mkdir(bundle,{recursive:true})
   await cp(path.join(project,'launch.html'),path.join(bundle,'launch.html'))
-  execFileSync('tar',['-czf',path.join(bundle,'puter-runtime.tgz'),'-C',target,'.'],{stdio:'inherit'})
+  const archive=path.join(bundle,'puter-runtime.tgz')
+  execFileSync('tar',['-czf',archive,'-C',target,'.'],{stdio:'inherit'})
+  await writeFile(`${archive}.sha256`,`${await archiveDigest(archive)}\n`)
 }
 console.log('Staged pinned Puter '+pin+' at '+target)
