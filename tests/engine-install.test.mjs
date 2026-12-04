@@ -20,10 +20,19 @@ async function fixture(t) {
   return { archive, data }
 }
 
-async function unpack(archive, destination) {
+async function unpackEntry(archive, destination) {
   const target = path.join(destination, entry)
   await mkdir(path.dirname(target), { recursive: true })
   await writeFile(target, await readFile(archive))
+}
+
+async function unpack(archive, destination) {
+  await unpackEntry(archive, destination)
+  for (const file of ['bin/node', 'dist/src/backend/config.js', 'dist/src/backend/server.js']) {
+    const target = path.join(destination, file)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, payload, { mode: 0o700 })
+  }
 }
 
 test('reopens the verified installed engine without reading or unpacking the release payload', async t => {
@@ -60,10 +69,10 @@ test('an unpack failure leaves no partial engine and a later attempt can retry',
   assert.equal(await prepareEngine(archive, data, unpack), path.join(data, 'engines', sha))
 })
 
-test('a successful extraction must contain the engine entry before publication', async t => {
+test('an extracted entry without its Node runtime and backend is not published', async t => {
   const { archive, data } = await fixture(t)
   await writeFile(`${archive}.sha256`, `${sha}\n`)
-  await assert.rejects(prepareEngine(archive, data, async () => {}), { code: 'ENOENT' })
+  await assert.rejects(prepareEngine(archive, data, unpackEntry), { code: 'ENOENT' })
   assert.deepEqual(await readdir(path.join(data, 'engines')), [])
 })
 

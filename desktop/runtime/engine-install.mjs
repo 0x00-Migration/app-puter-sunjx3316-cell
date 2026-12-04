@@ -1,14 +1,24 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { access, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises'
+import { constants, createReadStream } from 'node:fs'
+import { access, mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 
 const entry = path.join('desktop', 'runtime', 'main.cjs')
+const executable = path.join('bin', 'node')
+const backendFiles = ['dist/src/backend/config.js', 'dist/src/backend/server.js']
 
 export async function archiveDigest(archive) {
   const digest = createHash('sha256')
   for await (const chunk of createReadStream(archive)) digest.update(chunk)
   return digest.digest('hex')
+}
+
+async function validateExtraction(directory) {
+  for (const required of [entry, executable, ...backendFiles]) {
+    const file = path.join(directory, required)
+    if (!(await stat(file)).isFile()) throw new Error(`Invalid Puter engine file: ${required}`)
+    await access(file, required === executable ? constants.X_OK : constants.R_OK)
+  }
 }
 
 export async function prepareEngine(archive, data, unpack) {
@@ -41,12 +51,12 @@ export async function prepareEngine(archive, data, unpack) {
   const scratch = await mkdtemp(path.join(installs, 'install-'))
   try {
     await unpack(archive, scratch)
-    await access(path.join(scratch, entry))
+    await validateExtraction(scratch)
     try {
       await rename(scratch, destination)
     } catch (error) {
       if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error
-      await access(path.join(destination, entry))
+      await validateExtraction(destination)
     }
   } finally {
     await rm(scratch, { recursive: true, force: true })
