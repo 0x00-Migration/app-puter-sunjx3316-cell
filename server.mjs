@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
-import { createServer } from 'node:http'
-import { access, readFile, statfs } from 'node:fs/promises'
+import { createServer, get } from 'node:http'
+import { readFile, statfs } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,7 +25,19 @@ let freezing=false
 const profiles=profileChannel({data,enabled:transient,start:startWorker,stop:freezeWorker})
 const destination=req=>({socketPath:guiSocket,method:req.method,path:req.url,headers:req.headers})
 async function guiReady(){
-  if(child && !freezing && !ready && await access(guiSocket).then(()=>true,()=>false))ready=true
+  const current=child
+  if(current && !freezing && !ready){
+    // An abnormal exit can leave a socket pathname before the replacement is
+    // listening. Only the working GUI can confirm that graceful shutdown is ready.
+    const available=await new Promise(resolve=>{
+      const probe=get({socketPath:guiSocket,path:'/version',timeout:1500},res=>{
+        res.resume();resolve(res.statusCode===200)
+      })
+      probe.on('error',()=>resolve(false))
+      probe.on('timeout',()=>probe.destroy())
+    })
+    if(child===current && !freezing && available)ready=true
+  }
   return ready
 }
 const gateway=createServer(async (req,res)=>{
@@ -93,25 +105,37 @@ function run(file,args,options){
 }
 // The gateway owns the host control channel and sends SIGTERM to the worker.
 function startWorker(profile){
-  if(child || stopping)throw Error('Puter service is already running or closing')
+  if(stopping)throw Error('Puter service is closing')
+  if(child){
+    if(child.profile===profile)return
+    throw Error('Puter service is already running another profile')
+  }
   const env={...process.env,ACDE_APP_DATA:profile,PUTER_DESKTOP_BOOTSTRAP:'1',OTEL_SDK_DISABLED:'true'}
   if(transient)env.PUTER_DESKTOP_PROFILE='1'
   delete env.ACDE_APP_CONTROL
-  child=run(path.join(engine,'bin/node'),['--require',path.join(here,'acde-listen.js'),path.join(engine,'desktop/runtime/main.cjs')],{stdio:'inherit',env})
-  child.done.then(()=>{
-    if(!freezing && !stopping){gateway.close();process.exitCode=1}
-  },error=>{ console.error(error.message); if(!freezing){gateway.close();process.exitCode=1} })
+  const current=run(path.join(engine,'bin/node'),['--require',path.join(here,'acde-listen.js'),path.join(engine,'desktop/runtime/main.cjs')],{stdio:'inherit',env})
+  current.profile=profile
+  child=current
+  function ended(error){
+    if(current!==child)return
+    child=undefined;ready=false
+    if(error)console.error(error.message)
+    if(freezing || stopping)return
+    if(transient)profiles.workerStopped()
+    else {gateway.close();process.exitCode=1}
+  }
+  current.done.then(()=>ended(),ended)
 }
 async function freezeWorker(){
-  if(!child)throw Error('The Puter service is unavailable')
+  const current=child
+  if(!current)throw Error('The Puter service is unavailable')
   const until=Date.now()+90000
-  while(!await guiReady() && Date.now()<until)await delay(100)
-  if(!ready)throw Error('Puter has not finished opening this profile')
+  while(current===child && !await guiReady() && Date.now()<until)await delay(100)
+  if(current!==child || !ready)throw Error('Puter has not finished opening this profile')
   ready=false; freezing=true
   try {
-    child.proc.kill('SIGTERM')
-    await child.done
-    child=undefined
+    current.proc.kill('SIGTERM')
+    await current.done
   } finally { freezing=false }
 }
 if(!transient)startWorker(data)

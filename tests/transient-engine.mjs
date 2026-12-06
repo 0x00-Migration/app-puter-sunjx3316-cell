@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm, statfs } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, statfs } from 'node:fs/promises'
 import http from 'node:http'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -55,6 +55,26 @@ async function boot(round) {
     throw Error('Package startup timed out: '+errors.slice(-2).join(' ').slice(0,350))
   }
   async function close(){proc.kill('SIGTERM');await exited}
+  async function crashTestWorker() {
+    const task=path.join('/proc',String(proc.pid),'task')
+    const pids=new Set()
+    for(const thread of await readdir(task)){
+      const children=await readFile(path.join(task,thread,'children'),'utf8').catch(()=> '')
+      for(const pid of children.trim().split(/\s+/).filter(Boolean))pids.add(pid)
+    }
+    const workers=[]
+    for(const pid of pids){
+      const args=(await readFile('/proc/'+pid+'/cmdline','utf8').catch(()=> '')).split('\0')
+      if(args.includes(path.join(pkg,'backend/puter-engine/desktop/runtime/main.cjs')))workers.push(Number(pid))
+    }
+    assert.equal(workers.length,1,'Only the disposable original Puter child may be terminated')
+    process.kill(workers[0],'SIGKILL')
+    for(let i=0;i<100;i++){
+      if((await control('connect')).phase==='stopped')return
+      await delay(50)
+    }
+    assert.fail('The gateway did not expose the recoverable stopped state')
+  }
   try {
     await wait('/_desktop/private-profile/mode')
     assert.equal(JSON.parse((await request(4195,'/_desktop/private-profile/mode')).bytes).enabled,true)
@@ -71,7 +91,7 @@ async function boot(round) {
       assert.equal(phase,'active','The same sandbox should keep serving its live profile')
     }
     await wait('/version')
-    return {request,control,close}
+    return {request,control,close,wait,crashTestWorker}
   } catch(error){await close();throw error}
 }
 async function checkpoint(app) {
@@ -85,6 +105,7 @@ async function checkpoint(app) {
   for(const required of ['puter.sqlite','session.key','file-signing.key'])
     assert.ok(next.files.some(e=>e.name===required),'Missing user state '+required)
   manifest=next
+  await app.control('committed')
 }
 try {
   session=await boot(1)
@@ -106,6 +127,14 @@ try {
   const read=await session.request(4196,'/read?file='+encodeURIComponent(file),undefined,{authorization:'Bearer '+JSON.parse(login.bytes).token})
   assert.equal(read.status,200,'Original file download after restoring')
   assert.equal(read.bytes.toString(),content)
+  await session.crashTestWorker()
+  await session.control('resume')
+  await session.wait('/version')
+  assert.equal((await session.request(4196,'/whoami',undefined,auth)).status,200,'Previous Puter login survived child recovery')
+  const recovered=await session.request(4196,'/read?file='+encodeURIComponent(file),undefined,auth)
+  assert.equal(recovered.status,200)
+  assert.equal(recovered.bytes.toString(),content)
+  await checkpoint(session)
   console.log('Two fresh tmpfs sandboxes retained the original session, password login and uploaded file bytes.')
 } finally {
   if(session)await session.close()

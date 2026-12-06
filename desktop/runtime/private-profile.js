@@ -7,7 +7,7 @@
   const base = '/_desktop/private-profile/', chunkSize = 256*1024
   const english = !(navigator.language || '').toLowerCase().startsWith('zh')
   const words = (en,zh) => english ? en : zh
-  let fs, host, token, manifestVersion, closing
+  let fs, host, token, manifestVersion, closing, needsAck=false
   const empty = {format:1,directories:[],files:[]}
   let previous = empty
   const object = (hash,offset) => {
@@ -41,9 +41,7 @@
     ;[{fs},{window:host}] = await Promise.all([import('acde:fs'),import('acde:window')])
     token=await loadKey()
     if (!/^[a-f0-9]{64}$/.test(token)) throw Error('Invalid native Puter profile key')
-    const saved=await optionalText(manifestPath)
-    previous=saved ? JSON.parse(saved.text) : empty
-    manifestVersion=saved?.version
+    await readManifest()
     const {phase}=await call('connect')
     if (phase === 'locked' || phase === 'restoring') {
       await call('prepare',JSON.stringify(previous))
@@ -57,11 +55,19 @@
         } while(offset<file.size)
       }
       await call('start')
+    } else if(phase==='stopped'||phase==='frozen') {
+      await call('resume')
     }
+    window.setInterval?.(()=>{if(!closing)void call('pulse').catch(()=>{})},3000)
     host.on('beforeclose',() => {
       closing ||= leave().finally(()=>{closing=undefined})
       return false
     })
+  }
+  async function readManifest() {
+    const saved=await optionalText(manifestPath)
+    previous=saved ? JSON.parse(saved.text) : empty
+    manifestVersion=saved?.version
   }
   async function removeIfPresent(name) {
     try { await fs.delete(root,name) } catch(error) { if(!missing(error)) throw error }
@@ -93,10 +99,19 @@
   }
   async function leave() {
     try {
-      const {last}=await call('leaving')
+      if(needsAck){await call('committed');needsAck=false;host.close();return}
+      let leaving=await call('leaving')
+      while(leaving.wait) {
+        await new Promise(resolve=>setTimeout(resolve,500))
+        leaving=await call('leaving')
+      }
+      const {last}=leaving
       if(!last) { host.close(); return }
       message(words('Saving your local Puter files…','正在保存本机 Puter 文件…'))
       const manifest=await call('freeze')
+      // A previously suspended peer may have saved while this window was
+      // asleep. Use its version as the starting point for this checkpoint.
+      await readManifest()
       const pending=await optionalText(pendingPath)
       if(pending) await discardUnused(JSON.parse(pending.text),previous)
       const old=previous
@@ -110,8 +125,11 @@
         savedHashes.add(file.sha256)
       }
       const committed=await fs.writeFile(root,manifestPath,JSON.stringify(manifest),manifestVersion ? {ifVersion:manifestVersion} : {create:'new',mkdirs:true})
-      previous=manifest; manifestVersion=committed.version
+      previous=manifest; manifestVersion=committed?.version
+      needsAck=true
       try { await discardUnused(old.files,manifest); await removeIfPresent(pendingPath) } catch { /* Retried on the next save. */ }
+      await call('committed')
+      needsAck=false
       host.close()
     } catch(error) {
       const panel=message(words('Puter could not save your files. This window is still open. ','文件尚未保存，此窗口仍然打开。')+error.message)
@@ -122,7 +140,7 @@
       back.onclick=async()=>{
         try {
           const {phase}=await call('connect')
-          if(phase==='frozen')await call('resume')
+          if(phase==='frozen'||phase==='stopped')await call('resume')
           location.reload()
         } catch(problem){message(problem.message)}
       }
