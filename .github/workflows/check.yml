@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: 24.19.0
       - name: Verify private sockets and transactional profile transfer
-        run: node --test tests/private-sockets.test.cjs tests/profile-files.test.mjs
+        run: node --test tests/private-sockets.test.cjs tests/profile-files.test.mjs tests/profile-window.test.mjs
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.4.5
@@ -93,3 +93,5 @@ jobs:
         env:
           CHROME_PATH: /usr/bin/google-chrome
         run: bash tests/offline-linux.sh node tests/private-backend.mjs
+      - name: Restore the original session and downloaded file in a new tmpfs sandbox
+        run: bash tests/offline-linux.sh node tests/transient-engine.mjs .acde
