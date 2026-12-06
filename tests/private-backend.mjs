@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, open, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, readFile, readdir, rm } from 'node:fs/promises'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -70,6 +70,8 @@ try {
     await delay(1000)
   }
   assert.ok(ready, 'Private packaged GUI did not start')
+  const profile = await readdir(data)
+  assert.ok(!profile.includes('engines') && !profile.includes('node_modules'), 'Starting the installed app must not unpack a second runtime in the profile')
   const gui = await exchange(4195, 'acde.local', '/')
   assert.equal(gui.status, 200)
   assert.ok(gui.body.includes('/dist/bundle.min.js'), 'Real Puter GUI bundle missing')

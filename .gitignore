@@ -1,5 +1,6 @@
 node_modules/
 .acde/
 .puter-stage/
+puter-engine/
 bundle/
 .test-data/

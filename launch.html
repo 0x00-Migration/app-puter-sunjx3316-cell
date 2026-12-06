@@ -14,7 +14,7 @@
   </style>
 </head>
 <body>
-  <main><h1>Puter</h1><p id="status" role="status">正在准备本机桌面。首次启动需要解压应用。</p>
+  <main><h1>Puter</h1><p id="status" role="status">正在启动本机 Puter 服务。</p>
   <button id="retry" type="button" hidden>重试</button></main>
   <script>
     const english = !(navigator.language || '').toLowerCase().startsWith('zh')
@@ -24,7 +24,7 @@
     const loadingBody = document.body
     if (english) {
       document.documentElement.lang = 'en'
-      statusText.textContent = 'Preparing your desktop. The first launch unpacks the application.'
+      statusText.textContent = 'Starting your local Puter service.'
       retry.textContent = 'Retry'
     }
 

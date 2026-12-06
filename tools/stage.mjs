@@ -2,7 +2,6 @@ import { cp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
-import { archiveDigest } from '../desktop/runtime/engine-install.mjs'
 
 const project=fileURLToPath(new URL('../',import.meta.url))
 const source=path.resolve(process.env.PUTER_UPSTREAM_DIR || path.join(project,'upstream/puter'))
@@ -10,7 +9,9 @@ const staging=path.join(project,'.puter-stage')
 const pin='47a7ccf10d7537eb0d79c0a21af04a7831d03ddb'
 const preview=process.argv.includes('--preview')
 if(execFileSync('git',['-C',source,'rev-parse','HEAD'],{encoding:'utf8'}).trim()!==pin)throw new Error('Puter source checkout does not match '+pin)
-const target=path.join(staging,preview?'preview':'linux')
+// acdev 1.2.3 copies backend.files verbatim, including npm workspace links
+// and nested node_modules. Only the profile is writable at run time.
+const target=preview ? path.join(staging,'preview') : path.join(project,'puter-engine')
 await mkdir(target,{recursive:true})
 for(const name of ['node_modules','src','dist','config.default.json','package.json','LICENSE.txt']){
   const input=path.join(source,name),output=path.join(target,name)
@@ -52,11 +53,5 @@ if(!preview){
   await cp(process.execPath,path.join(target,'bin/node'))
   const nodeLicense=path.resolve(path.dirname(process.execPath),'../LICENSE')
   await cp(nodeLicense,path.join(target,'bin/LICENSE.node'))
-  const bundle=path.join(project,'bundle')
-  await mkdir(bundle,{recursive:true})
-  await cp(path.join(project,'launch.html'),path.join(bundle,'launch.html'))
-  const archive=path.join(bundle,'puter-runtime.tgz')
-  execFileSync('tar',['-czf',archive,'-C',target,'.'],{stdio:'inherit'})
-  await writeFile(`${archive}.sha256`,`${await archiveDigest(archive)}\n`)
 }
 console.log('Staged pinned Puter '+pin+' at '+target)

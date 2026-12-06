@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, open, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -9,12 +9,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 // Exercise the packaged payload after it has been built. The native window
 // startup test runs separately because this test drives a production Chromium.
 if (process.platform !== 'linux') throw new Error('Use the Linux x86-64 release payload')
-const archive = path.resolve(process.argv[2])
+const installed = path.resolve(process.argv[2])
 const scratch = await mkdtemp(path.join(tmpdir(), 'puter-packaged-test-'))
-const unpacked = path.join(scratch, 'payload')
 const state = path.join(scratch, 'profile')
-const runtime = path.join(unpacked, 'bin/node')
-const main = path.join(unpacked, 'desktop/runtime/main.cjs')
+const runtime = path.join(installed, 'bin/node')
+const main = path.join(installed, 'desktop/runtime/main.cjs')
 const browserTest = path.resolve('tests/files-browser.mjs')
 const evidence = process.env.PUTER_EVIDENCE_DIR
 
@@ -22,7 +21,7 @@ async function withServer(name, ...args) {
   const logPath = path.join(scratch, name + '.log')
   const log = await open(logPath, 'w', 0o600)
   const service = spawn(runtime, [main], {
-    cwd: unpacked,
+    cwd: state,
     env: { ...process.env, PUTER_DESKTOP_DATA: state, OTEL_SDK_DISABLED: 'true' },
     stdio: ['ignore', log.fd, log.fd]
   })
@@ -75,9 +74,7 @@ async function withServer(name, ...args) {
   assert.ok(!/\b(?:uncaughtException|unhandledRejection)\b/.test(serverLog), 'Packaged server recorded an unhandled fault')
 }
 try {
-  await mkdir(unpacked)
   await mkdir(state, { mode: 0o700 })
-  execFileSync('tar', ['-xzf', archive, '-C', unpacked], { stdio: 'inherit' })
   console.log('Packaged Puter: first full pass on a clean profile')
   await withServer('round-1')
   console.log('Packaged Puter: second full pass after restart on the same profile')

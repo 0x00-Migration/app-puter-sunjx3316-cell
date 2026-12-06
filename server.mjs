@@ -5,14 +5,13 @@ import { setTimeout as delay } from 'node:timers/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import httpRelay from './desktop/runtime/http-relay.cjs'
-import { prepareEngine } from './desktop/runtime/engine-install.mjs'
 
 const here=path.dirname(fileURLToPath(import.meta.url))
-const archive=path.resolve(here,'../web/puter-runtime.tgz')
+const engine=path.join(here,'puter-engine')
 const data=process.env.ACDE_APP_DATA
 const sockets=process.env.ACDE_APP_SOCKETS
 if (!data || !sockets || process.platform!=='linux') throw new Error('The packaged Puter backend requires the Dopame Linux private backend channel.')
-const launch=await readFile(path.resolve(here,'../web/launch.html'))
+const launch=await readFile(path.join(here,'launch.html'))
 const guiSocket=path.join(sockets,'4200.sock')
 let child
 let ready=false
@@ -56,7 +55,7 @@ gateway.on('upgrade',(req,socket,head)=>{
   if(ready)httpRelay.upgrade(req,socket,head,destination(req))
   else socket.destroy()
 })
-// Keep the public app socket bound during decompression and after the handoff.
+// Keep the public app socket bound while the upstream service starts.
 await new Promise((resolve,reject)=>gateway.once('error',reject).listen(4195,'127.0.0.1',resolve))
 const stop=()=>{
   if(stopping)return
@@ -79,10 +78,8 @@ function run(file,args,options){
   })
   return {proc,done}
 }
-const dest=await prepareEngine(archive,data,(payload,scratch)=>
-  run('tar',['-xzf',payload,'-C',scratch],{stdio:'inherit'}).done)
 // The gateway owns the host control channel and sends SIGTERM to the worker.
 const env={...process.env,PUTER_DESKTOP_BOOTSTRAP:'1',OTEL_SDK_DISABLED:'true'}
 delete env.ACDE_APP_CONTROL
-child=run(path.join(dest,'bin/node'),['--require',path.join(here,'acde-listen.js'),path.join(dest,'desktop/runtime/main.cjs')],{stdio:'inherit',env})
+child=run(path.join(engine,'bin/node'),['--require',path.join(here,'acde-listen.js'),path.join(engine,'desktop/runtime/main.cjs')],{stdio:'inherit',env})
 try{await child.done}finally{gateway.close()}

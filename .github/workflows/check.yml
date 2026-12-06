@@ -17,8 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.19.0
-      - name: Verify installed-engine reuse and private socket pooling
-        run: node --test tests/engine-install.test.mjs tests/private-sockets.test.cjs
+      - name: Verify private socket pooling
+        run: node --test tests/private-sockets.test.cjs
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.4.5
@@ -38,6 +38,12 @@ jobs:
         run: node tools/stage.mjs
       - run: acdev check --platform linux
       - run: acdev build
+      - name: Verify the standard build preserves upstream dependencies, links and executable bits
+        run: |
+          diff -qr --no-dereference puter-engine .acde/backend/puter-engine
+          test -x .acde/backend/puter-engine/bin/node
+          test -r .acde/backend/puter-engine/node_modules/express/package.json
+          test ! -e .acde/web/puter-runtime.tgz
       - run: acdev check .acde
       - name: Archive installable package
         run: tar -cf "$RUNNER_TEMP/puter-linux-x86_64.tar" -C .acde .
@@ -45,16 +51,15 @@ jobs:
         with:
           name: puter-linux-x86_64
           path: ${{ runner.temp }}/puter-linux-x86_64.tar
-          compression-level: 0
+          compression-level: 6
           retention-days: 14
       - name: Run the full offline checklist twice on the same package profile
         env:
           CHROME_PATH: /usr/bin/google-chrome
           PUTER_EVIDENCE_DIR: ${{ runner.temp }}/puter-evidence
         run: |
-          payload=$(find .acde -name puter-runtime.tgz -type f)
-          test -f "$payload"
-          bash tests/offline-linux.sh node tests/package-cycles.mjs "$payload"
+          chmod -R a-w .acde/backend/puter-engine
+          bash tests/offline-linux.sh node tests/package-cycles.mjs .acde/backend/puter-engine
       - name: Verify in-window startup and editor newline bytes in Chromium
         if: always()
         env:

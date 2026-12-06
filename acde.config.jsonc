@@ -6,7 +6,6 @@
   "icon": "computer",
   "entry": "/",
   "framework": "none",
-  "public": "bundle",
-  "backend": { "entry": "server.mjs", "port": 4195 },
+  "backend": { "entry": "server.mjs", "port": 4195, "files": ["puter-engine", "launch.html"] },
   "capabilities": {}
 }
