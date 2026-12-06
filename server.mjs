@@ -1,30 +1,42 @@
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
-import { access, readFile } from 'node:fs/promises'
+import { access, readFile, statfs } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import httpRelay from './desktop/runtime/http-relay.cjs'
+import { profileChannel } from './desktop/runtime/profile-channel.mjs'
 
 const here=path.dirname(fileURLToPath(import.meta.url))
 const engine=path.join(here,'puter-engine')
 const data=process.env.ACDE_APP_DATA
 const sockets=process.env.ACDE_APP_SOCKETS
 if (!data || !sockets || process.platform!=='linux') throw new Error('The packaged Puter backend requires the Dopame Linux private backend channel.')
-const launch=await readFile(path.join(here,'launch.html'))
+const transient=(await statfs(data)).type===0x01021994
+const scriptPath='/_desktop/private-profile.js'
+const profileClient=transient ? await readFile(path.join(engine,'desktop/runtime/private-profile.js')) : null
+const launch=(await readFile(path.join(here,'launch.html'),'utf8')).replace('<!-- installed-profile -->',
+  transient ? '<script src="'+scriptPath+'"></script>' : '')
 const guiSocket=path.join(sockets,'4200.sock')
 let child
 let ready=false
 let stopping=false
+let freezing=false
+const profiles=profileChannel({data,enabled:transient,start:startWorker,stop:freezeWorker})
 const destination=req=>({socketPath:guiSocket,method:req.method,path:req.url,headers:req.headers})
 async function guiReady(){
-  if(child && !ready && await access(guiSocket).then(()=>true,()=>false))ready=true
+  if(child && !freezing && !ready && await access(guiSocket).then(()=>true,()=>false))ready=true
   return ready
 }
 const gateway=createServer(async (req,res)=>{
+  if(profiles.handle(req,res,new URL(req.url,'http://localhost')))return
   const route=req.url.split('?')[0]
   const method=req.method
   const readOnly=method==='GET' || method==='HEAD'
+  if(route===scriptPath && profileClient && readOnly){
+    res.writeHead(200,{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store'})
+    return res.end(method==='HEAD' ? undefined : profileClient)
+  }
   const startup=route==='/_desktop/startup'
   const dashboard=['/', '/dashboard', '/dashboard/'].includes(route)
   if(startup && !readOnly)return res.writeHead(405,{'allow':'GET, HEAD'}).end()
@@ -79,7 +91,26 @@ function run(file,args,options){
   return {proc,done}
 }
 // The gateway owns the host control channel and sends SIGTERM to the worker.
-const env={...process.env,PUTER_DESKTOP_BOOTSTRAP:'1',OTEL_SDK_DISABLED:'true'}
-delete env.ACDE_APP_CONTROL
-child=run(path.join(engine,'bin/node'),['--require',path.join(here,'acde-listen.js'),path.join(engine,'desktop/runtime/main.cjs')],{stdio:'inherit',env})
-try{await child.done}finally{gateway.close()}
+function startWorker(profile){
+  if(child || stopping)throw Error('Puter service is already running or closing')
+  const env={...process.env,ACDE_APP_DATA:profile,PUTER_DESKTOP_BOOTSTRAP:'1',OTEL_SDK_DISABLED:'true'}
+  if(transient)env.PUTER_DESKTOP_PROFILE='1'
+  delete env.ACDE_APP_CONTROL
+  child=run(path.join(engine,'bin/node'),['--require',path.join(here,'acde-listen.js'),path.join(engine,'desktop/runtime/main.cjs')],{stdio:'inherit',env})
+  child.done.then(()=>{
+    if(!freezing && !stopping){gateway.close();process.exitCode=1}
+  },error=>{ console.error(error.message); if(!freezing){gateway.close();process.exitCode=1} })
+}
+async function freezeWorker(){
+  if(!child)throw Error('The Puter service is unavailable')
+  const until=Date.now()+90000
+  while(!await guiReady() && Date.now()<until)await delay(100)
+  if(!ready)throw Error('Puter has not finished opening this profile')
+  ready=false; freezing=true
+  try {
+    child.proc.kill('SIGTERM')
+    await child.done
+    child=undefined
+  } finally { freezing=false }
+}
+if(!transient)startWorker(data)

@@ -64,6 +64,7 @@ async function start(){
   process.env.PUTER_DESKTOP_PRIVATE_STORAGE='1'
   const {loadConfig}=require(path.join(root,'dist/src/backend/config.js'))
   const {PuterServer}=require(path.join(root,'dist/src/backend/server.js'))
+  const {createGracefulShutdown}=require(path.join(root,'dist/src/backend/util/gracefulShutdown.js'))
   const cfg=loadConfig()
   Object.assign(cfg,{
     domain,origin:guiOrigin,api_base_url:apiOrigin,pub_port:mainPort,
@@ -83,6 +84,10 @@ async function start(){
     builtin_apps:{...cfg.builtin_apps,editor:path.join(root,'desktop/editor')},
   })
   const puter=new PuterServer(cfg)
+  // The adapter starts PuterServer directly. Use the same flush hooks as the
+  // upstream executable so SQLite and the local object store finish together.
+  const shutDown=createGracefulShutdown(puter,{drainMs:0})
+  for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>void shutDown(signal))
   await puter.start()
   const scripts=new Map([
     ['/_desktop/offline-account.js',fs.readFileSync(path.join(__dirname,'offline-account.js'),'utf8')],
@@ -93,6 +98,7 @@ async function start(){
       editorSources.map(file=>fs.readFileSync(path.join(root,file),'utf8')).join('\n;\n'))
   }
   for(const route of scripts.keys())puter.services.homepage.registerScript(route)
+  if(process.env.PUTER_DESKTOP_PROFILE==='1')puter.services.homepage.registerScript('/_desktop/private-profile.js')
   const db=new DatabaseSync(cfg.database.path)
   try{
     db.prepare(`INSERT INTO apps(uid,name,title,description,index_url,approved_for_listing,approved_for_opening_items)

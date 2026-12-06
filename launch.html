@@ -16,6 +16,7 @@
 <body>
   <main><h1>Puter</h1><p id="status" role="status">正在启动本机 Puter 服务。</p>
   <button id="retry" type="button" hidden>重试</button></main>
+  <!-- installed-profile -->
   <script>
     const english = !(navigator.language || '').toLowerCase().startsWith('zh')
     const statusText = document.getElementById('status')
@@ -67,6 +68,14 @@
 
     let started = Date.now()
     async function check() {
+      try {
+        await window.puterPrivateProfile
+      } catch (error) {
+        statusText.textContent = (english ? 'Could not restore the saved profile. ' : '无法恢复已保存的本机资料。') + error.message
+        retry.hidden = false
+        retry.onclick = () => location.reload()
+        return
+      }
       try {
         const res = await fetch('/_desktop/startup' + location.search, { cache: 'no-store' })
         if (res.ok && res.headers.get('content-type')?.startsWith('text/html')) {

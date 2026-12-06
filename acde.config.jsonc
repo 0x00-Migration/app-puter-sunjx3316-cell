@@ -7,5 +7,5 @@
   "entry": "/",
   "framework": "none",
   "backend": { "entry": "server.mjs", "port": 4195, "files": ["puter-engine", "launch.html"] },
-  "capabilities": {}
+  "capabilities": { "fs": true }
 }

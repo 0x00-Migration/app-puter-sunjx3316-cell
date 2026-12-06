@@ -35,7 +35,7 @@ await replace(signup,'!isTemp || gate.requiresEmailConfirmation','(!isTemp && !'
 // Dopame renderer can execute them directly from the private backend.
 await replace('dist/src/backend/services/homepage/PuterHomepageService.js',
   "<script type=\"module\" src=\"${url}\"></script>",
-  "<script ${url === '/_desktop/offline-account.js' || url === '/_desktop/native-editor.js' ? 'defer' : 'type=\"module\"'} src=\"${url}\"></script>")
+  "<script ${['/_desktop/offline-account.js','/_desktop/native-editor.js','/_desktop/private-profile.js'].includes(url) ? 'defer' : 'type=\"module\"'} src=\"${url}\"></script>")
 // The original inline bootstrap only registers a load listener. Run it as
 // a classic script so the launcher can deliver load after the local scripts.
 await replace('dist/src/backend/services/homepage/PuterHomepageService.js',
