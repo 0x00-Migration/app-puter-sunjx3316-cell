@@ -68,6 +68,7 @@ gateway.on('upgrade',(req,socket,head)=>{
   else socket.destroy()
 })
 // Keep the public app socket bound while the upstream service starts.
+if(transient)await profiles.reopenLive()
 await new Promise((resolve,reject)=>gateway.once('error',reject).listen(4195,'127.0.0.1',resolve))
 const stop=()=>{
   if(stopping)return

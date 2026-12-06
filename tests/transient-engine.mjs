@@ -20,8 +20,8 @@ const objects=new Map()
 let manifest={format:1,directories:[],files:[]},session
 
 async function boot(round) {
-  const data=path.join(root,'data'+round),sockets=path.join(root,'s'+round)
-  await mkdir(data,{mode:0o700});await mkdir(sockets,{mode:0o700})
+  const data=path.join(root,'data'+round),sockets=await mkdtemp(path.join(root,'s'))
+  await mkdir(data,{mode:0o700,recursive:true})
   assert.equal((await statfs(data)).type,0x01021994)
   const proc=spawn('bun',['--preload','./acde-listen.js','server.js'],{
     cwd:path.join(pkg,'backend'),env:{...process.env,ACDE_APP_ID:'puter',ACDE_APP_DATA:data,ACDE_APP_SOCKETS:sockets,
@@ -58,13 +58,19 @@ async function boot(round) {
   try {
     await wait('/_desktop/private-profile/mode')
     assert.equal(JSON.parse((await request(4195,'/_desktop/private-profile/mode')).bytes).enabled,true)
-    await control('connect');await control('prepare',manifest)
-    for(const [i,entry] of manifest.files.entries()) {
-      const bytes=objects.get(entry.sha256)
-      for(let off=0;off<entry.size || (!off && !entry.size);off+=chunkSize)
-        await control('write?file='+i+'&offset='+off,bytes.subarray(off,off+chunkSize))
+    const {phase}=await control('connect')
+    if(phase==='locked'){
+      await control('prepare',manifest)
+      for(const [i,entry] of manifest.files.entries()) {
+        const bytes=objects.get(entry.sha256)
+        for(let off=0;off<entry.size || (!off && !entry.size);off+=chunkSize)
+          await control('write?file='+i+'&offset='+off,bytes.subarray(off,off+chunkSize))
+      }
+      await control('start')
+    } else {
+      assert.equal(phase,'active','The same sandbox should keep serving its live profile')
     }
-    await control('start');await wait('/version')
+    await wait('/version')
     return {request,control,close}
   } catch(error){await close();throw error}
 }
@@ -89,6 +95,9 @@ try {
   const auth={authorization:'Bearer '+firstSession}
   const write=await session.request(4196,'/fs/write',{fileMetadata:{path:file,size:Buffer.byteLength(content),contentType:'text/plain'},fileContent:content},auth)
   assert.equal(write.status,200,'Original file write')
+  await session.close();session=undefined
+  session=await boot(1)
+  assert.equal((await session.request(4196,'/whoami',undefined,auth)).status,200,'Navigation retained the current live session before the first checkpoint')
   await checkpoint(session);await session.close();session=undefined
   session=await boot(2)
   assert.equal((await session.request(4196,'/whoami',undefined,auth)).status,200,'Original session signature survived')

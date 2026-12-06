@@ -66,4 +66,17 @@ test('only authenticated native windows can checkpoint, the last one drains Pute
   assert.equal(stopped,true)
   const index=manifest.files.findIndex(file=>file.name==='final-write')
   assert.equal(await (await request('read?file='+index+'&offset=0','5')).text(),'committed')
+  // A different backend process in the same sandbox must reuse the current
+  // directory without opening it for a caller who knows only the window ID.
+  let reopened
+  const replacement=profileChannel({data:root,enabled:true,start:dir=>{reopened=dir},stop:async()=>{}})
+  await replacement.reopenLive()
+  assert.equal(reopened,active)
+  const next=createServer((req,res)=>replacement.handle(req,res,new URL(req.url,'http://localhost')))
+  await new Promise(resolve=>next.listen(0,'127.0.0.1',resolve))
+  t.after(()=>new Promise(resolve=>next.close(resolve)))
+  const connect=credential=>fetch('http://127.0.0.1:'+next.address().port+'/_desktop/private-profile/connect',{
+    method:'POST',headers:{'acde-window':'5','x-puter-profile-key':credential}})
+  assert.equal((await connect('0'.repeat(64))).status,403)
+  assert.deepEqual(await (await connect(key)).json(),{phase:'active'})
 })
