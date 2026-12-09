@@ -8,5 +8,46 @@
   "framework": "none",
   "heapMb": 1024,
   "backend": { "entry": "server.mjs", "port": 4195, "files": ["puter-engine", "launch.html"] },
-  "capabilities": { "fs": true }
+  "capabilities": { "fs": true },
+  "actions": [
+    {
+      "name": "create_folder",
+      "description": "Create a folder by its exact name in the signed-in user's current personal Puter Files folder.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 255 } }
+      },
+      "annotations": { "readOnly": false, "destructive": false }
+    },
+    {
+      "name": "rename_file",
+      "description": "Rename a listed file in the signed-in user's current personal Puter Files folder. Other open Files views receive the usual rename event.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "new_name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "new_name": { "type": "string", "minLength": 1, "maxLength": 255 }
+        }
+      },
+      "annotations": { "readOnly": false, "destructive": false }
+    },
+    {
+      "name": "append_text",
+      "description": "Append the supplied text to the named file already open in the foreground Puter editor, then save through the editor. A pending draft or an external edit requires attention first.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "text"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 4096 }
+        }
+      },
+      "annotations": { "readOnly": false, "destructive": false }
+    }
+  ]
 }
