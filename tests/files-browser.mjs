@@ -290,7 +290,9 @@ async function verifyFilesWindow(page) {
   const firstWindow = page.locator('.window[data-app="editor"]:not([data-puter-files-view])')
   await firstWindow.locator('.window-head-draggable').click({ position: { x: 15, y: 10 } })
   await first.locator('#content').fill('第一个窗口已保存')
-  await first.getByRole('button', { name: '保存', exact: true }).press('Enter')
+  // This check has two overlapping editor windows. Let Playwright verify that
+  // the foreground window's enabled button can actually receive the click.
+  await first.getByRole('button', { name: '保存', exact: true }).click()
   await first.getByRole('status').filter({ hasText: /^已保存$/ }).waitFor()
   await page.waitForURL('**/app/editor')
   const historyProbe = await page.evaluateHandle(() => {
@@ -315,7 +317,7 @@ async function verifyFilesWindow(page) {
   }
   await secondWindow.waitFor()
   await secondWindow.locator('.window-head-draggable').click({ position: { x: 15, y: 10 } })
-  await second.getByRole('button', { name: '保存', exact: true }).press('Enter')
+  await second.getByRole('button', { name: '保存', exact: true }).click()
   await second.getByText(/文件已在其他窗口修改/).waitFor()
   assert.equal(await second.locator('#content').inputValue(), '仍在第二个窗口的草稿')
   await screenshot(page, 'same-app-draft-conflict')
