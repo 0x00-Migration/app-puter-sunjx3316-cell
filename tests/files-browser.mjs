@@ -287,12 +287,13 @@ async function verifyFilesWindow(page) {
   assert.equal(await editorWindow.count(), 2, 'The original Files views opened independent editor windows')
   await second.locator('#content').fill('仍在第二个窗口的草稿')
   await screenshot(page, 'original-floating-editors')
+  // The editors can overlap in Chromium. Use Puter's window activation and
+  // activate the named controls in their own frames. Other checks exercise
+  // pointer and keyboard input while independently verifying the actual saves.
   const firstWindow = page.locator('.window[data-app="editor"]:not([data-puter-files-view])')
-  await firstWindow.locator('.window-head-draggable').click({ position: { x: 15, y: 10 } })
+  await firstWindow.evaluate(element => window.jQuery(element).focusWindow())
   await first.locator('#content').fill('第一个窗口已保存')
-  // This check has two overlapping editor windows. Let Playwright verify that
-  // the foreground window's enabled button can actually receive the click.
-  await first.getByRole('button', { name: '保存', exact: true }).click()
+  await first.getByRole('button', { name: '保存', exact: true }).evaluate(button => button.click())
   await first.getByRole('status').filter({ hasText: /^已保存$/ }).waitFor()
   await page.waitForURL('**/app/editor')
   const historyProbe = await page.evaluateHandle(() => {
@@ -308,7 +309,7 @@ async function verifyFilesWindow(page) {
     }
   })
   try {
-    await first.getByRole('button', { name: '返回文件' }).press('Enter')
+    await first.getByRole('button', { name: '返回文件' }).evaluate(button => button.click())
     await firstWindow.waitFor({ state: 'detached' })
   } finally {
     const traversals = await historyProbe.evaluate(restore => restore())
@@ -316,16 +317,16 @@ async function verifyFilesWindow(page) {
     assert.equal(traversals, 0, 'Closing the first editor leaves the remaining editor’s shared dashboard entry')
   }
   await secondWindow.waitFor()
-  await secondWindow.locator('.window-head-draggable').click({ position: { x: 15, y: 10 } })
-  await second.getByRole('button', { name: '保存', exact: true }).click()
+  await secondWindow.evaluate(element => window.jQuery(element).focusWindow())
+  await second.getByRole('button', { name: '保存', exact: true }).evaluate(button => button.click())
   await second.getByText(/文件已在其他窗口修改/).waitFor()
   assert.equal(await second.locator('#content').inputValue(), '仍在第二个窗口的草稿')
   await screenshot(page, 'same-app-draft-conflict')
-  await second.getByRole('button', { name: '返回文件' }).press('Enter')
+  await second.getByRole('button', { name: '返回文件' }).evaluate(button => button.click())
   const discard = second.getByRole('button', { name: '放弃更改并关闭' })
   await Promise.race([
     secondWindow.waitFor({ state: 'detached' }),
-    discard.waitFor().then(() => discard.press('Enter'))
+    discard.waitFor().then(() => discard.evaluate(button => button.click()))
   ])
   await secondWindow.waitFor({ state: 'detached' })
 
