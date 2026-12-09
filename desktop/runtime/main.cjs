@@ -98,7 +98,6 @@ async function start(){
       editorSources.map(file=>fs.readFileSync(path.join(root,file),'utf8')).join('\n;\n'))
   }
   for(const route of scripts.keys())puter.services.homepage.registerScript(route)
-  if(native)scripts.set('/_desktop/app-actions.mjs',fs.readFileSync(path.join(__dirname,'app-actions.mjs'),'utf8'))
   if(process.env.PUTER_DESKTOP_PROFILE==='1')puter.services.homepage.registerScript('/_desktop/private-profile.js')
   const db=new DatabaseSync(cfg.database.path)
   try{

@@ -43,6 +43,7 @@ jobs:
           diff -qr --no-dereference puter-engine .acde/backend/puter-engine
           test -x .acde/backend/puter-engine/bin/node
           test -r .acde/backend/puter-engine/node_modules/express/package.json
+          cmp public/puter-actions.mjs .acde/web/puter-actions.mjs
           test ! -e .acde/web/puter-runtime.tgz
       - run: acdev check .acde
       - name: Archive installable package

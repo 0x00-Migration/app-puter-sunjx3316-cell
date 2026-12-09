@@ -2,7 +2,7 @@
 (() => {
   if (navigator.userAgent && !/\bacde\//i.test(navigator.userAgent)) return
 
-  import('/_desktop/app-actions.mjs').catch(error => console.warn('Puter Actions unavailable in this host', error))
+  import('/puter-actions.mjs').catch(error => console.warn('Puter Actions unavailable in this host', error))
 
   const selector = 'iframe[data-app="editor"][src]'
   const mounted = new WeakSet()

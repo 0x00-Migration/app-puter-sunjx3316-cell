@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createActions } from '../desktop/runtime/app-actions.mjs'
+import { createActions } from '../public/puter-actions.mjs'
 
 function fixture() {
   const calls = []
