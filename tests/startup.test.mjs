@@ -28,7 +28,15 @@ test('cold startup retries an unavailable or stalled response without a second n
     const url = new URL(req.url, 'http://localhost')
     if (url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html' })
-      return res.end(launcher.replace('</body>', '<script>window.initialWindow = true</script></body>'))
+      return res.end(launcher.replace('</body>', [
+        '<script>window.initialWindow = true</script>',
+        '<img src="/pending-image" alt="" hidden>',
+        '</body>',
+      ].join('')))
+    }
+    if (url.pathname === '/pending-image') {
+      res.writeHead(200, { 'content-type': 'image/png' })
+      return res.write(Buffer.from([137, 80, 78, 71]))
     }
     if (url.pathname === '/version') return res.end('{"version":"26.07"}')
     if (url.pathname === '/_desktop/startup') {
@@ -79,7 +87,7 @@ test('cold startup retries an unavailable or stalled response without a second n
     server.close(resolve)
     server.closeAllConnections()
   }))
-  await page.goto('http://127.0.0.1:' + server.address().port + '/?action=signup')
+  await page.goto('http://127.0.0.1:' + server.address().port + '/?action=signup', { waitUntil: 'domcontentloaded' })
   const result = page.getByText('Original dashboard booted in place', { exact: true })
   await result.or(page.getByText('Unexpected navigation', { exact: true })).waitFor({ timeout: 6000 })
   assert.deepEqual(opened, ['/?action=signup'])

@@ -107,8 +107,9 @@
       }
     }
     retry.onclick = () => { retry.hidden = true; started = Date.now(); check() }
-    if (document.readyState === 'complete') check()
-    else window.addEventListener('load', check, { once: true })
+    // The launcher controls and profile bootstrap are already available here.
+    // A pending resource must not hold up the first service request.
+    check()
   </script>
 </body>
 </html>
