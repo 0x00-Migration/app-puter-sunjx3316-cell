@@ -11,10 +11,15 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const upstream = process.env.PUTER_UPSTREAM_DIR || path.join(root, 'upstream/puter')
 const { chromium } = createRequire(path.join(upstream, 'package.json'))('playwright')
 
-test('cold startup retries locally and parses the GUI without a second navigation', async t => {
+test('cold startup retries an unavailable or stalled response without a second navigation', async t => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH })
   t.after(() => browser.close())
   const page = await browser.newPage()
+  // Exercise the browser's abort behavior without waiting for the production timeout.
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    AbortSignal.timeout = milliseconds => timeout(Math.min(milliseconds, 500))
+  })
   const launcher = await readFile(new URL('../launch.html', import.meta.url), 'utf8')
   const opened = []
   const startup = []
@@ -29,6 +34,10 @@ test('cold startup retries locally and parses the GUI without a second navigatio
     if (url.pathname === '/_desktop/startup') {
       startup.push(url.search)
       if (startup.length === 1) return res.writeHead(503).end('Puter is starting')
+      if (startup.length === 2) {
+        res.writeHead(200, { 'content-type': 'text/html' })
+        return res.write('<!doctype html><html>')
+      }
       res.writeHead(200, { 'content-type': 'text/html' })
       return res.end(`<!doctype html><html><head><title>Original dashboard</title>
         <link rel="stylesheet" href="/gui.css">
@@ -66,11 +75,14 @@ test('cold startup retries locally and parses the GUI without a second navigatio
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  t.after(() => new Promise(resolve => server.close(resolve)))
+  t.after(() => new Promise(resolve => {
+    server.close(resolve)
+    server.closeAllConnections()
+  }))
   await page.goto('http://127.0.0.1:' + server.address().port + '/?action=signup')
   const result = page.getByText('Original dashboard booted in place', { exact: true })
-  await result.or(page.getByText('Unexpected navigation', { exact: true })).waitFor({ timeout: 10000 })
+  await result.or(page.getByText('Unexpected navigation', { exact: true })).waitFor({ timeout: 6000 })
   assert.deepEqual(opened, ['/?action=signup'])
-  assert.deepEqual(startup, ['?action=signup', '?action=signup'])
+  assert.deepEqual(startup, ['?action=signup', '?action=signup', '?action=signup'])
   assert.equal(await result.count(), 1)
 })

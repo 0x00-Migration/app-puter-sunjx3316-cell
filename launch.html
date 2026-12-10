@@ -77,7 +77,12 @@
         return
       }
       try {
-        const res = await fetch('/_desktop/startup' + location.search, { cache: 'no-store' })
+        // A stale response must not stop the startup poll when the local
+        // worker is being replaced. Keep the deadline through body reads.
+        const res = await fetch('/_desktop/startup' + location.search, {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(8000)
+        })
         if (res.ok && res.headers.get('content-type')?.startsWith('text/html')) {
           const html = await res.text()
           if (html.includes('window.puter_gui_enabled = true;')) {
